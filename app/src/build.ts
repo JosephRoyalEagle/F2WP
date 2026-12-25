@@ -33,6 +33,7 @@ export async function compile(root: string, opts: { force?: boolean; checkOnly?:
   const map = (library: boolean) => { mapper.library = library; return new Map(site.pages.map(p => [p.path, mapper.map(p.nodes)])); };
   const pages = res.pages = map(true), patterns = map(false);
   const theme = buildTheme(config, site, mapper, media, patterns);
+  addScreenshot(theme, root, media);
   for (const m of [...pages.values()].join("\n").matchAll(/<!-- wp:([\w-]+)/g)) res.blocks[m[1]!] = (res.blocks[m[1]!] ?? 0) + 1;
   for (const f of media.files) if (f.mime === "image/svg+xml" && /<script|\son\w+=/i.test(fs.readFileSync(f.source, "utf8"))) diagnostics.add("error", "UNSAFE_SVG", "SVG contenant du script.", { file: f.source });
   if (opts.checkOnly || (diagnostics.count("error") && !opts.force)) return res;
@@ -50,6 +51,13 @@ export async function compile(root: string, opts: { force?: boolean; checkOnly?:
   res.wpress = writeWpress(archive);
   res.zip = zipSync(Object.fromEntries([...theme].map(([f, d]) => [`${config.slug}/${f}`, typeof d === "string" ? strToU8(d) : new Uint8Array(d)])));
   return res;
+}
+
+/** Aperçu affiché dans Apparence > Thèmes : capture fournie à la racine du projet, sinon première grande photo du site. */
+function addScreenshot(theme: Files, root: string, media: MediaRegistry) {
+  const own = ["png", "jpg", "jpeg", "webp"].map(e => path.join(root, `screenshot.${e}`)).find(f => fs.lstatSync(f, { throwIfNoEntry: false })?.isFile());
+  const source = own ?? media.files.find(f => /^image\/(png|jpeg|webp)$/.test(f.mime) && (f.width ?? 0) >= 600)?.source;
+  if (source) theme.set(`screenshot${path.extname(source).toLowerCase()}`, fs.readFileSync(source));
 }
 
 export function writeResult(r: Result, out: string): string[] {

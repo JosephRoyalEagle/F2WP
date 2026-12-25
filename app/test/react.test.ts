@@ -177,3 +177,21 @@ test("menu mobile ouvert : fond et texte de la page", async () => {
   const r = await compile(path.join(import.meta.dirname, "../examples/react"));
   assert.match(String(r.theme!.get("assets/css/front.css")), /^body\{--f2wp-menu-bg:var\(--color-paper\);--f2wp-menu-text:var\(--color-ink\)\}/);
 });
+
+test("aperçu du thème : capture du projet, sinon première grande photo", async () => {
+  const image = (w: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="9"/>`;
+  const app = 'import a from "./a.svg"; export default () => <main><img src={a} alt="" /></main>;';
+  const shot = (r: Result) => [...r.theme!.keys()].filter(f => f.startsWith("screenshot"));
+  assert.deepEqual(shot(await react(app, { "src/a.svg": image(900) })), []);
+  const own = await react(app, { "src/a.svg": image(900), "screenshot.png": "capture" });
+  assert.deepEqual(shot(own), ["screenshot.png"]);
+  assert.equal(String(own.theme!.get("screenshot.png")), "capture");
+
+  const png = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex"), size = Buffer.alloc(8);
+  size.writeUInt32BE(1200, 0); size.writeUInt32BE(900, 4);
+  const root = own.diagnostics.root;
+  fs.rmSync(path.join(root, "screenshot.png"));
+  fs.writeFileSync(path.join(root, "src/a.png"), Buffer.concat([png, size, Buffer.alloc(16)]));
+  fs.writeFileSync(path.join(root, "src/App.tsx"), app.replace("a.svg", "a.png"));
+  assert.deepEqual(shot(await compile(root)), ["screenshot.png"]);
+});

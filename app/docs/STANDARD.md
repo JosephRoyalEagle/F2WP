@@ -24,6 +24,8 @@ Champs facultatifs :
 | `mobileMenu` | `"mobile"` : bouton de menu WordPress sous 600 px, par défaut ; `"never"` : menu toujours visible |
 | `app`, `router`, `pages` | Vue seulement : chemins de `App.vue`, du routeur et des pages |
 
+Aperçu du thème (Apparence > Thèmes) : placez une capture `screenshot.png`, `.jpg` ou `.webp` à la racine du projet, idéalement en 1200 × 900. Sinon, F2WP prend la première photo du site d'au moins 600 px de large.
+
 ## Règles communes
 
 | Sujet | Règle |

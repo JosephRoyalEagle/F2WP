@@ -38,7 +38,7 @@ const tests = {
   "exporte le site": async () => {
     void vscode.commands.executeCommand("f2wp.export");
     await until("fichier .wpress", () => wpress(path.join(react, ".output")));
-    assert.equal(fs.readdirSync(path.join(react, ".output")).length, 3);
+    await until("thème et rapport, écrits après le .wpress", () => fs.readdirSync(path.join(react, ".output")).length === 3);
   },
   "prépare un projet sans configuration": async () => {
     void vscode.commands.executeCommand("f2wp.init");
