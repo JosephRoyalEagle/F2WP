@@ -13,7 +13,7 @@ const tests = {
     const e = vscode.extensions.getExtension("JosephRoyalEagle.f2wp");
     await e.activate();
     const all = await vscode.commands.getCommands(true);
-    for (const c of ["export", "check", "init", "standard"]) assert.ok(all.includes(`f2wp.${c}`), c);
+    for (const c of ["export", "check", "init", "rules", "standard"]) assert.ok(all.includes(`f2wp.${c}`), c);
   },
   "souligne une erreur à l'enregistrement, puis l'efface": async () => {
     const doc = await vscode.workspace.openTextDocument(path.join(react, "f2wp.config.json"));
@@ -44,6 +44,7 @@ const tests = {
     void vscode.commands.executeCommand("f2wp.init");
     const c = await until("configuration", () => fs.existsSync(path.join(svelte, "f2wp.config.json")) && fs.readFileSync(path.join(svelte, "f2wp.config.json"), "utf8"));
     assert.equal(JSON.parse(c).standard, "1.0");
+    await until("règles", () => ["F2WP.md", "AGENTS.md", "CLAUDE.md"].every(f => fs.existsSync(path.join(svelte, f))));
     await new Promise(r => setTimeout(r, 1000)); // ouverture du panneau et vérification
     void vscode.commands.executeCommand("f2wp.export");
     await until("export du nouveau projet", () => wpress(path.join(svelte, ".output")));

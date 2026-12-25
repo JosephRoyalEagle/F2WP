@@ -12,6 +12,7 @@ button:hover:not(:disabled) { background: var(--vscode-button-hoverBackground); 
 button:disabled { opacity: .5; cursor: default; }
 button.secondary { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
 button.secondary:hover { background: var(--vscode-button-secondaryHoverBackground); }
+button + button.secondary, p + button.secondary { margin-top: 8px; }
 button.link, button.status { width: auto; padding: 0; color: var(--vscode-textLink-foreground); background: none; border: 0; text-align: left; }
 button.link:hover, button.status:hover:not(:disabled) { background: none; text-decoration: underline; }
 button.status { font-weight: 600; color: var(--vscode-foreground); }

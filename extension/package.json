@@ -24,6 +24,7 @@
       { "command": "f2wp.export", "title": "Exporter vers WordPress", "category": "F2WP", "icon": "$(cloud-download)", "enablement": "isWorkspaceTrusted" },
       { "command": "f2wp.check", "title": "Vérifier le projet", "category": "F2WP", "icon": "$(checklist)" },
       { "command": "f2wp.init", "title": "Préparer ce projet", "category": "F2WP" },
+      { "command": "f2wp.rules", "title": "Ajouter les règles au projet", "category": "F2WP" },
       { "command": "f2wp.standard", "title": "Ouvrir le Standard F2WP", "category": "F2WP", "icon": "$(book)" }
     ],
     "viewsContainers": { "activitybar": [{ "id": "f2wp", "title": "F2WP", "icon": "media/f2wp.svg" }] },

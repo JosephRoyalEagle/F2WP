@@ -35,6 +35,27 @@ export function initialConfig(root: string): string {
   return JSON.stringify({ standard: "1.0", name, slug: slugify(name), description: "" }, null, 2) + "\n";
 }
 
+export const RULES = "F2WP.md";
+const MARK = `[${RULES}](${RULES})`;
+const POINTER = `## Site convertible en WordPress
+
+Ce site est converti en WordPress par F2WP. Avant d'écrire ou de modifier du code, lire ${MARK} : ces règles sont obligatoires.
+Tout le contenu doit être connu dans le code : pas d'API, pas de route dynamique, pas de bibliothèque de composants.
+`;
+
+/** Copie le Standard dans le projet et le signale aux assistants de code. Rien d'existant n'est remplacé. Renvoie les fichiers touchés. */
+export function addRules(root: string, standard: string): string[] {
+  const done: string[] = [], read = (f: string) => { try { return fs.readFileSync(path.join(root, f), "utf8"); } catch { return undefined; } };
+  if (read(RULES) === undefined) { fs.writeFileSync(path.join(root, RULES), standard, { flag: "wx" }); done.push(RULES); }
+  for (const f of ["AGENTS.md", "CLAUDE.md"]) {
+    const text = read(f);
+    if (text?.includes(MARK)) continue;
+    fs.writeFileSync(path.join(root, f), text?.trim() ? `${text.trimEnd()}\n\n${POINTER}` : POINTER);
+    done.push(f);
+  }
+  return done;
+}
+
 export function readSettings(text: string): Settings | undefined {
   try {
     const c = JSON.parse(text);

@@ -3,7 +3,7 @@ import path from "node:path";
 import * as vscode from "vscode";
 import { Engine } from "./engine.ts";
 import { Panel, type Action, type State } from "./panel.ts";
-import { changeSetting, CONFIG, convertible, count, initialConfig, locate, projectOf, readSettings, summary } from "./project.ts";
+import { addRules, changeSetting, CONFIG, convertible, count, initialConfig, locate, projectOf, readSettings, RULES, summary } from "./project.ts";
 import type { Report } from "./protocol.ts";
 
 const IGNORED = "**/{node_modules,.output,.svelte-kit,dist,build}/**";
@@ -49,6 +49,7 @@ class App {
       command("f2wp.check", async () => { const r = await this.need(); if (r) await this.check(r, true); }),
       command("f2wp.export", async () => { const r = await this.need(); if (r) await this.export(r); }),
       command("f2wp.init", () => this.init()),
+      command("f2wp.rules", () => this.rules()),
       command("f2wp.standard", () => vscode.commands.executeCommand("markdown.showPreview", vscode.Uri.joinPath(this.ctx.extensionUri, "dist/STANDARD.md"))),
       watcher.onDidCreate(reload), watcher.onDidDelete(reload),
       watcher.onDidChange(u => { this.schedule(path.dirname(u.fsPath)); this.render(); }),
@@ -71,7 +72,7 @@ class App {
     switch (a.type) {
       case "ready": return this.render();
       case "select": return this.roots.includes(a.root) ? this.select(a.root) : undefined;
-      case "check": case "export": case "init": case "standard": return vscode.commands.executeCommand(`f2wp.${a.type}`);
+      case "check": case "export": case "init": case "rules": case "standard": return vscode.commands.executeCommand(`f2wp.${a.type}`);
       case "problems": return vscode.commands.executeCommand("workbench.actions.view.problems");
       case "config": return this.current && vscode.window.showTextDocument(vscode.Uri.file(path.join(this.current, CONFIG)));
       case "reveal": { const f = this.lastExport(this.current)?.files[0]; return f && vscode.commands.executeCommand("revealFileInOS", vscode.Uri.file(f)); }
@@ -115,8 +116,19 @@ class App {
     const uri = vscode.Uri.file(path.join(root, CONFIG));
     await fs.promises.writeFile(uri.fsPath, initialConfig(root), { flag: "wx" });
     this.current = root;
+    await this.rules();
     await this.refresh();
     await vscode.commands.executeCommand("f2wp.panel.focus");
+  }
+
+  private async rules() {
+    const root = await this.need();
+    if (!root) return;
+    const files = addRules(root, await fs.promises.readFile(vscode.Uri.joinPath(this.ctx.extensionUri, "dist/STANDARD.md").fsPath, "utf8"));
+    this.render();
+    const open = "Lire les règles";
+    void vscode.window.showInformationMessage(files.length ? `F2WP : règles ajoutées au projet (${files.join(", ")}).` : "F2WP : les règles sont déjà dans le projet.", open)
+      .then(x => x === open && vscode.commands.executeCommand("markdown.showPreview", vscode.Uri.file(path.join(root, RULES))));
   }
 
   private async set(key: string, value: string) {
@@ -222,7 +234,7 @@ class App {
     const last = this.lastExport(root);
     const state: State = {
       projects: this.roots.map(r => ({ root: r, label: vscode.workspace.asRelativePath(r) === r ? path.basename(r) : vscode.workspace.asRelativePath(r) })),
-      current: root, busy, trusted: vscode.workspace.isTrusted,
+      current: root, busy, rules: !!root && fs.existsSync(path.join(root, RULES)), trusted: vscode.workspace.isTrusted,
       settings: config === undefined ? undefined : readSettings(config),
       status: report && { text: summary(report.diagnostics), level },
       detail: report?.pages ? `${{ vue: "Vue", react: "React", svelte: "Svelte" }[report.framework!]}, ${count(report.pages, "page")}, ${count(report.blocks, "bloc")}` : undefined,

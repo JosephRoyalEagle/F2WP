@@ -33,6 +33,7 @@ function render(s) {
   $("detail").hidden = !s.detail;
   $("export").disabled = s.busy === "export" || !s.trusted;
   $("untrusted").hidden = s.trusted;
+  $("rules").hidden = s.rules;
 
   form.hidden = !s.settings;
   $("broken").hidden = !!s.settings;

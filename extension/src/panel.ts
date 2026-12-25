@@ -10,11 +10,13 @@ export interface State {
   /** Phrase d'état ; absente tant que rien n'a été vérifié. */
   status?: { text: string; level: "ok" | "warning" | "error" };
   detail?: string;
+  /** Les règles sont-elles copiées dans le projet ? */
+  rules: boolean;
   trusted: boolean;
   last?: { date: string; forced: boolean; files: { name: string; size: string; role: string }[] };
 }
 export type Action =
-  | { type: "ready" | "check" | "export" | "init" | "standard" | "problems" | "reveal" | "config" }
+  | { type: "ready" | "check" | "export" | "init" | "rules" | "standard" | "problems" | "reveal" | "config" }
   | { type: "select"; root: string }
   | { type: "set"; key: string; value: string };
 
@@ -40,6 +42,7 @@ export class Panel implements vscode.WebviewViewProvider {
 <section id="empty" hidden>
   <p>Aucun projet F2WP dans ce dossier. F2WP convertit un site Vue, React ou Svelte sans backend en site WordPress.</p>
   <button data-action="init">Préparer ce projet</button>
+  <button class="secondary" data-action="standard">Comment coder mon site ?</button>
 </section>
 <section id="project" hidden>
   <label id="chooser" hidden>Projet<select id="select"></select></label>
@@ -47,6 +50,8 @@ export class Panel implements vscode.WebviewViewProvider {
   <p id="detail" class="muted"></p>
   <button id="export" data-action="export">Exporter vers WordPress</button>
   <p id="untrusted" class="muted" hidden>L'export demande un espace de travail approuvé.</p>
+  <button class="secondary" data-action="standard">Comment coder mon site ?</button>
+  <button id="rules" class="secondary" data-action="rules" title="Copie le guide dans le projet (F2WP.md) et le signale aux assistants de code">Ajouter les règles au projet</button>
   <h2>Réglages du site</h2>
   <p id="broken" hidden>Le fichier de configuration est illisible. <button class="link" data-action="config">Ouvrir f2wp.config.json</button></p>
   <form id="form">

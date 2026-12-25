@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { loadConfig } from "../../app/src/config.ts";
 import { Diagnostics } from "../../app/src/diagnostics.ts";
 import { Engine } from "../src/engine.ts";
-import { changeSetting, initialConfig, locate, projectOf, slugify, summary } from "../src/project.ts";
+import { addRules, changeSetting, initialConfig, locate, projectOf, slugify, summary } from "../src/project.ts";
 
 test("identifiant tiré d'un nom", () => {
   assert.equal(slugify("Atelier Lumière & Fils"), "atelier-lumiere-fils");
@@ -21,6 +21,19 @@ test("la configuration créée est acceptée par le moteur", () => {
   const diag = new Diagnostics(root), c = loadConfig(root, diag);
   assert.deepEqual(diag.items, []);
   assert.deepEqual([c!.name, c!.slug, c!.framework], ["Mon site web", "mon-site-web", "react"]);
+  fs.rmSync(root, { recursive: true });
+});
+
+test("les règles s'ajoutent sans rien remplacer, une seule fois", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "f2wp-regles-")), read = (f: string) => fs.readFileSync(path.join(root, f), "utf8");
+  fs.writeFileSync(path.join(root, "CLAUDE.md"), "# Mon projet\n");
+  assert.deepEqual(addRules(root, "# Standard\n"), ["F2WP.md", "AGENTS.md", "CLAUDE.md"]);
+  assert.equal(read("F2WP.md"), "# Standard\n");
+  assert.match(read("CLAUDE.md"), /^# Mon projet\n\n## Site convertible[^]*F2WP\.md/);
+  assert.match(read("AGENTS.md"), /^## Site convertible/);
+  const before = read("CLAUDE.md");
+  assert.deepEqual(addRules(root, "autre"), []);
+  assert.equal(read("F2WP.md") + read("CLAUDE.md"), "# Standard\n" + before);
   fs.rmSync(root, { recursive: true });
 });
 

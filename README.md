@@ -16,7 +16,17 @@ En contrepartie, le projet doit suivre le [Standard F2WP](app/docs/STANDARD.md).
 
 ## Extension VS Code
 
-L'extension vérifie le projet à chaque enregistrement, souligne les écarts dans le code et exporte le site en un clic. Elle n'est pas encore publiée ; pour la construire et l'installer :
+L'extension vérifie le projet à chaque enregistrement, souligne les écarts dans le code et exporte le site en un clic.
+
+1. Télécharger `f2wp.vsix` depuis les [Releases](https://github.com/JosephRoyalEagle/F2WP/releases).
+2. Dans VS Code, ouvrir la vue **Extensions** (`Ctrl+Maj+X`, ou `Cmd+Maj+X` sur Mac).
+3. Menu **…** en haut de la vue → **Installer à partir d'un VSIX…**, puis choisir le fichier.
+
+Refaire ces étapes pour réinstaller l'extension ou la mettre à jour. Désinstaller l'extension ne supprime ni les projets ni les exports.
+
+Ouvrir ensuite son projet dans VS Code et cliquer sur l'icône F2WP. **Comment coder mon site ?** affiche les règles à suivre. Détails : [extension/README.md](extension/README.md).
+
+Pour construire le fichier soi-même (Node.js 22.18 ou plus récent) :
 
 ```bash
 (cd app && npm install)
@@ -25,8 +35,6 @@ npm install
 npm run package
 code --install-extension dist/f2wp.vsix
 ```
-
-Ouvrir ensuite son projet dans VS Code et cliquer sur l'icône F2WP. Détails : [extension/README.md](extension/README.md).
 
 ## Ligne de commande
 
