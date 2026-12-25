@@ -1,10 +1,10 @@
 # F2WP
 
-F2WP transforme un site **Vue 3** ou **React** sans backend en site **WordPress** complet, que le client modifie ensuite dans Gutenberg.
+F2WP transforme un site **Vue 3**, **React** ou **Svelte** sans backend en site **WordPress** complet, que le client modifie ensuite dans Gutenberg.
 
 ```
-Projet Vue ou React  ──►  F2WP  ──►  site.wpress   (site complet, All-in-One WP Migration)
-                                └─►  theme.zip     (thème seul)
+Projet Vue, React ou Svelte  ──►  F2WP  ─┬─►  site.wpress   (site complet, All-in-One WP Migration)
+                                         └─►  theme.zip     (thème seul)
 ```
 
 - **Blocs natifs** : titres, images, boutons, menus et listes sont de vrais blocs WordPress, sans extension à installer.
@@ -44,7 +44,7 @@ Ajouter `f2wp.config.json` à la racine du projet :
 { "standard": "1.0", "name": "Atelier Lumen", "slug": "atelier-lumen", "description": "Studio d'architecture" }
 ```
 
-Vue ou React est reconnu d'après `package.json`. Lancer ensuite `check` sur le dossier du projet et corriger les erreurs affichées.
+Le framework est reconnu d'après `package.json`. Lancer ensuite `check` sur le dossier du projet et corriger les erreurs affichées.
 
 | Option de `build` | Effet |
 |---|---|
@@ -55,7 +55,7 @@ Vue ou React est reconnu d'après `package.json`. Lancer ensuite `check` sur le 
 
 - Les données d'une API, les routes dynamiques (`/produit/:id`) et le code serveur.
 - Les interactions JavaScript. Le site est exporté dans son état initial ; menus et accordéons ont un équivalent natif.
-- Next.js, Nuxt, Gatsby, Remix et Astro.
+- Next.js, Nuxt, Gatsby, Remix et Astro. SvelteKit est pris en charge, sauf ses routes serveur.
 - L'envoi des formulaires, à remplacer par une extension WordPress.
 
 ## Exemples
@@ -67,6 +67,7 @@ Vue ou React est reconnu d'après `package.json`. Lancer ensuite `check` sur le 
 | `bootstrap` | Vue, Bootstrap 5 |
 | `react` | React, CSS Modules, `<Routes>` |
 | `react-tailwind` | React, Tailwind 4, `createBrowserRouter` |
+| `svelte` | Svelte 5, SvelteKit |
 
 `bootstrap` demande un `npm install` dans son dossier avant la conversion.
 

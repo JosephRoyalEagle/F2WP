@@ -59,7 +59,7 @@ export function libraries(r: ReactRenderer): (spec: string, name: string) => unk
     if (nav) {
       const base = cls.split(" ");
       const on = typeof className === "string" || className === undefined ? ["active"] : classes(at(className, true)).split(" ").filter(c => c && !base.includes(c));
-      if (on.length) cls = `${cls} ${r.activeMark(on)}`.trim();
+      if (on.length) cls = `${cls} ${r.active.mark(on)}`.trim();
     }
     return r.html("a", { ...rest, className: cls || undefined, style: nav ? at(style, false) : style, href: r.href(to) }, nav ? at(children, false) : children, n);
   };

@@ -5,7 +5,7 @@ import { babelParse } from "@vue/compiler-sfc";
 import { ASSET } from "../ir.ts";
 import { declare, evaluate, hoist, NotStatic, Scope, setStatic, type Host } from "./evaluate.ts";
 
-/** Référence vers un composant .vue importé. */
+/** Référence vers un composant .vue ou .svelte importé. */
 export class ComponentRef { readonly file: string; constructor(file: string) { this.file = file; } }
 
 export interface Module { exports: Record<string, unknown>; scope: Scope; body: t.Statement[] }
@@ -15,7 +15,8 @@ const ASSET_EXT = /\.(png|jpe?g|gif|webp|avif|svg|ico|mp4|webm|mp3|pdf|woff2?|tt
 /** Résout et lit les fichiers du projet, sans jamais sortir de sa racine. */
 export class Project {
   readonly root: string;
-  readonly publicDir: string;
+  /** Fichiers servis tels quels : public/, ou static/ avec SvelteKit. */
+  publicDir: string;
   /** Dossiers node_modules visibles depuis le projet (lecture de CSS uniquement). */
   private readonly libs: string[] = [];
   private modules = new Map<string, Module>();
@@ -32,6 +33,12 @@ export class Project {
       if (fs.existsSync(lib)) this.libs.push(fs.realpathSync(lib));
       if (d === path.dirname(d)) break;
     }
+  }
+
+  private imports?: Record<string, unknown>;
+  private aliases(): Record<string, unknown> {
+    if (!this.imports) try { this.imports = (JSON.parse(fs.readFileSync(path.join(this.root, "package.json"), "utf8")) as { imports?: Record<string, unknown> }).imports ?? {}; } catch { this.imports = {}; }
+    return this.imports;
   }
 
   allows(file: string): boolean { return [this.root, ...this.libs].some(d => file.startsWith(d + path.sep)); }
@@ -54,14 +61,27 @@ export class Project {
   }
 
   resolve(spec: string, from: string): string | undefined {
-    const clean = spec.replace(/[?#].*$/, "");
+    const clean = spec.replace(/(?!^)[?#].*$/, ""); // « #lib » en tête est un alias
     let base: string;
+    if (clean.startsWith("#")) {
+      // Alias déclarés dans « imports » de package.json (« #lib/* » avec SvelteKit 3).
+      for (const [key, to] of Object.entries(this.aliases())) {
+        const target = typeof to === "string" ? to : to && typeof to === "object" ? (to as Record<string, unknown>).default : undefined;
+        const [head, tail = ""] = key.split("*");
+        if (typeof target !== "string" || !(key.includes("*") ? clean.startsWith(head!) && clean.endsWith(tail) : clean === key)) continue;
+        const f = this.resolve(target.replace("*", clean.slice(head!.length, clean.length - tail.length)), path.join(this.root, "package.json"));
+        if (f) return f;
+      }
+      return undefined;
+    }
+    if (clean.startsWith("$lib/") || clean === "$lib") return this.resolve("/src/lib" + clean.slice(4), from);
     if (clean.startsWith("@/") || clean.startsWith("~/")) base = path.join(this.root, "src", clean.slice(2));
     else if (clean.startsWith("/src/")) base = path.join(this.root, clean);
     else if (clean.startsWith("/")) base = path.join(this.publicDir, clean);
     else if (clean.startsWith(".")) base = path.resolve(path.dirname(from), clean);
     else return undefined;
-    for (const f of [base, ...[".ts", ".tsx", ".js", ".jsx", ".vue", ".json", "/index.ts", "/index.tsx", "/index.js", "/index.jsx"].map(e => base + e)]) {
+    const twin = /\.js$/.test(base) ? [base.replace(/\.js$/, ".ts")] : []; // « ./x.js » peut désigner x.ts
+    for (const f of [base, ...twin, ...[".ts", ".tsx", ".js", ".jsx", ".vue", ".json", "/index.ts", "/index.tsx", "/index.js", "/index.jsx"].map(e => base + e)]) {
       if (!fs.existsSync(f)) continue;
       const real = fs.realpathSync(f);
       if (!this.allows(real)) return undefined;
@@ -76,7 +96,7 @@ export class Project {
     if (lib !== undefined) return lib;
     const file = this.resolve(spec, from);
     if (!file) return new NotStatic(`import « ${spec} » non analysable (bibliothèque externe ou fichier introuvable)`);
-    if (file.endsWith(".vue")) return new ComponentRef(file);
+    if (/\.(vue|svelte)$/.test(file)) return name === "default" ? new ComponentRef(file) : new NotStatic(`« ${name} » : seul l'export par défaut d'un composant est pris en charge`);
     if (/\.module\.(css|s[ac]ss)$/.test(file) && this.cssModule) { const m = this.cssModule(file); return name === "default" || name === "*" ? m : m[name]; }
     if (ASSET_EXT.test(file)) return ASSET + file;
     if (file.endsWith(".json")) { const j = JSON.parse(fs.readFileSync(file, "utf8")); return name === "default" || name === "*" ? j : j[name]; }

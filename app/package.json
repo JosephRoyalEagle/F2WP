@@ -2,7 +2,7 @@
   "name": "f2wp",
   "version": "0.1.0",
   "private": true,
-  "description": "Compile un site Vue ou React en site WordPress natif (Gutenberg), importable avec All-in-One WP Migration",
+  "description": "Compile un site Vue, React ou Svelte en site WordPress natif (Gutenberg), importable avec All-in-One WP Migration",
   "type": "module",
   "bin": {
     "f2wp": "./src/cli.ts"
@@ -25,6 +25,7 @@
     "postcss-nested": "^7.0.2",
     "postcss-selector-parser": "^7.2.1",
     "sass": "^1.109.0",
+    "svelte": "^5.63.0",
     "tailwindcss": "^4.3.5",
     "tailwindcss3": "npm:tailwindcss@^3.4.19"
   },

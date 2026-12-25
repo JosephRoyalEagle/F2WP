@@ -6,6 +6,7 @@ import { Diagnostics } from "./diagnostics.ts";
 import type { IRSite } from "./ir.ts";
 import { adaptBootstrap } from "./bootstrap.ts";
 import { analyzeReact } from "./react/adapter.ts";
+import { analyzeSvelte } from "./svelte/adapter.ts";
 import { analyzeVue } from "./vue/adapter.ts";
 import { BlockMapper } from "./wordpress/blocks.ts";
 import { ClassMap } from "./wordpress/class-map.ts";
@@ -22,7 +23,7 @@ export async function compile(root: string, opts: { force?: boolean; checkOnly?:
   const res: Result = { diagnostics, blocks: {} };
   const config = res.config = loadConfig(root, diagnostics);
   if (!config) return res;
-  const site = res.site = await (config.framework === "react" ? analyzeReact : analyzeVue)(root, config, diagnostics);
+  const site = res.site = await { vue: analyzeVue, react: analyzeReact, svelte: analyzeSvelte }[config.framework](root, config, diagnostics);
   site.shell = adaptBootstrap(site.shell, diagnostics, config.mobileMenu);
   for (const p of site.pages) p.nodes = adaptBootstrap(p.nodes, diagnostics, config.mobileMenu);
 

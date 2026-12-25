@@ -3,7 +3,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { compile, writeResult } from "./build.ts";
 
-const HELP = `F2WP — d'un site Vue ou React à un site WordPress
+const HELP = `F2WP — d'un site Vue, React ou Svelte à un site WordPress
 
   f2wp check <projet>                 Vérifie la conformité au Standard F2WP
   f2wp build <projet> [--out dossier] Produit le .wpress et le thème .zip

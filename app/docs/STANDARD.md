@@ -1,6 +1,6 @@
 # Standard F2WP 1.0
 
-Règles à suivre pour qu'un site Vue 3 ou React devienne un site WordPress modifiable dans Gutenberg.
+Règles à suivre pour qu'un site Vue 3, React ou Svelte devienne un site WordPress modifiable dans Gutenberg.
 Vérification : `npm run f2wp -- check <projet>`. Une **erreur** bloque l'export ; un **avertissement** signale un contenu moins modifiable ou une interaction perdue.
 
 ## Le principe
@@ -19,8 +19,8 @@ Champs facultatifs :
 
 | Champ | Rôle |
 |---|---|
-| `framework` | `"vue"` ou `"react"` ; reconnu d'après `package.json` par défaut |
-| `entry` | fichier d'entrée (`src/main.ts` avec Vue ; `src/main.tsx`, `src/main.jsx` ou `src/index.*` avec React) |
+| `framework` | `"vue"`, `"react"` ou `"svelte"` ; reconnu d'après `package.json` par défaut |
+| `entry` | fichier d'entrée (`src/main.ts` avec Vue et Svelte ; `src/main.tsx`, `src/main.jsx` ou `src/index.*` avec React) |
 | `mobileMenu` | `"mobile"` : bouton de menu WordPress sous 600 px, par défaut ; `"never"` : menu toujours visible |
 | `app`, `router`, `pages` | Vue seulement : chemins de `App.vue`, du routeur et des pages |
 
@@ -31,8 +31,8 @@ Champs facultatifs :
 | Données | constantes ou fichiers `.ts` / `.js` / `.json` locaux |
 | Pages | une route par page, dont `/`. Pas de route dynamique (`:id`) |
 | Styles | CSS, Sass, Tailwind 3 ou 4, Bootstrap 5 ([détails](#sass-tailwind-et-bootstrap)). Ni Less, ni Stylus |
-| Images | importées depuis `src/assets`, ou placées dans `public` |
-| Alias | `@/` et `~/` désignent `src/` |
+| Images | importées depuis `src/assets`, ou placées dans `public` (`static` avec SvelteKit) |
+| Alias | `@/` et `~/` désignent `src/`. Avec Svelte : `$lib` et `#lib` |
 | Bibliothèques | aucun composant d'interface externe (Vuetify, MUI, React-Bootstrap, icônes en composants…) |
 
 ## Vue
@@ -85,6 +85,31 @@ L'organisation des dossiers est libre : F2WP part du fichier d'entrée et suit l
 - Sans routeur, le site devient une page unique ; l'en-tête et le pied de page sont séparés s'ils utilisent `<header>`, `<nav>` et `<footer>`.
 - Next.js, Gatsby, Remix et React Router en mode framework ne sont pas pris en charge.
 
+## Svelte
+
+Svelte 5 (runes, snippets) et la syntaxe de Svelte 4 sont acceptés. Pour un site de plusieurs pages, utiliser **SvelteKit** :
+
+```
+src/app.html                    langue du site, Google Fonts
+src/routes/+layout.svelte       en-tête, {@render children()}, pied de page, imports des CSS globaux
+src/routes/+page.svelte         accueil
+src/routes/services/+page.svelte
+src/lib/  static/
+```
+
+| Sujet | Accepté | Refusé |
+|---|---|---|
+| Pages | un dossier par page, groupes `(nom)`, mises en page imbriquées | `[slug]`, `+page@.svelte`, `+server.ts` (ignoré) |
+| Données | `load()` qui renvoie des données locales | `load()` avec `async` ou `fetch` |
+| Titre de page | `<title>` et `<meta name="description">` dans `<svelte:head>` | `document.title` : ignoré |
+| Composants | props, snippets, slots, stores, contextes, `<svelte:element>` | bibliothèques d'interface ou d'icônes |
+| Styles | `<style>` isolé avec `:global`, CSS global, Sass, `class:` et `style:` | Less, Stylus |
+
+- **Lien actif du menu** : `class:active={page.url.pathname === "/services"}` ou `aria-current`, sur le lien ou son `<li>`. Il est conservé dans WordPress.
+- Le reste de la mise en page doit être le même sur toutes les pages (avertissement `LAYOUT_PATH`).
+- `{#await}` n'exporte que son contenu d'attente. Transitions et actions `use:` sont ignorées.
+- Sans SvelteKit, le site devient une page unique, à partir du composant importé par `src/main.ts`. Les routeurs tiers ne sont pas pris en charge.
+
 ## Sass, Tailwind et Bootstrap
 
 Les installer avec npm, jamais par CDN. F2WP compile lui-même les styles : pas besoin de lancer le build du projet.
@@ -110,7 +135,7 @@ La configuration Tailwind est lue sans être exécutée : elle doit exporter un 
 | Dans le projet | Dans WordPress |
 |---|---|
 | Page (route) | Page, avec son contenu en blocs |
-| Composant de la mise en page (`App.vue`, `Layout`) | Élément de modèle (en-tête, pied de page) |
+| Composant de la mise en page (`App.vue`, `Layout`, `+layout.svelte`) | Élément de modèle (en-tête, pied de page) |
 | `h1`–`h6`, `p`, texte | Titre, Paragraphe |
 | `section`, `div`, `article`… | Groupe |
 | `a`, `RouterLink`, `Link`, `button` | Bouton |
@@ -133,4 +158,4 @@ La configuration Tailwind est lue sans être exécutée : elle doit exporter un 
 
 ## Interactions
 
-`@click`, `onClick`, `v-model` et les changements d'état ne sont pas convertis. Le site est exporté **dans son état initial** : ce qui est masqué au chargement n'est pas exporté. Les formulaires gardent leur apparence mais n'envoient rien ; les remplacer dans WordPress par une extension de formulaire.
+`@click`, `onClick`, `onclick`, `v-model`, `bind:` et les changements d'état ne sont pas convertis. Le site est exporté **dans son état initial** : ce qui est masqué au chargement n'est pas exporté. Les formulaires gardent leur apparence mais n'envoient rien ; les remplacer dans WordPress par une extension de formulaire.

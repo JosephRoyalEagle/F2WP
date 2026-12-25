@@ -302,7 +302,7 @@ export class BlockMapper {
   private navigation(e: IRElement, nav: NonNullable<ReturnType<BlockMapper["navItems"]>>): string {
     const link = ({ a, li, sub }: NavItem, top = true): string => {
       const at = this.attrsOf(a), l = li ? this.attrsOf(li) : {} as Record<string, string>;
-      this.classes.alias(at.class, "link"); this.classes.plain(l.class);
+      this.classes.alias(at.class, "link"); this.classes.item(l.class);
       const href = at.href ?? "", page = href.startsWith("/") && !href.includes("#");
       const attrs = {
         label: this.inline(a.children), ...(page ? { type: "page", id: `%F2WP_PAGE_ID:${href}%` } : {}),

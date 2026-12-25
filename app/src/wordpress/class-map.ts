@@ -37,12 +37,15 @@ export class ClassMap {
   private plains = new Set<string>();
   private aliases = new Map<string, Set<Kind>>();
   private retagged = new Set<string>();
+  private items = new Set<string>(["current-menu-item"]);
   private extra = new Map<string, string>();
 
   plain(c?: string) { c?.split(/\s+/).forEach(x => x && this.plains.add(x)); }
   alias(c: string | undefined, kind: Kind) {
     c?.split(/\s+/).forEach(x => { if (x) this.aliases.set(x, (this.aliases.get(x) ?? new Set()).add(kind)); });
   }
+  /** Classes d'un <li> de menu : WordPress les réunit avec celles de son lien. */
+  item(c?: string) { this.plain(c); c?.split(/\s+/).forEach(x => x && this.items.add(x)); }
   retag(tag: string) { this.retagged.add(tag); }
   inlineStyle(style: string) { const c = "i-" + shortHash(style); this.extra.set(c, `.${c}{${style}}`); return c; }
   size(w: string, h: string) {
@@ -80,7 +83,10 @@ export class ClassMap {
       const sibling = next === "+" || next === "~";
       const alts = this.compound(p.nodes, sibling);
       if ([">", "~", "+"].includes(p.comb) && (!next || sibling) && parts[0]!.nodes.some(n => n.type === "class")) alts.push(...this.anyChild(p.nodes, sibling));
-      out = out.flatMap(prefix => alts.map(a => prefix + (p.comb === " " ? " " : p.comb && a.loose && p.comb === ">" ? " " : p.comb) + a.css)).slice(0, 16);
+      const before = parts[i - 1]?.nodes ?? [];
+      const merged = (p.comb === " " || p.comb === ">") && before.some(n => n.type === "class")
+        && before.every(n => n.type === "class" ? this.items.has(n.value) : n.type === "tag" ? n.value === "li" : n.type === "pseudo" || n.type === "attribute");
+      out = out.flatMap(prefix => alts.flatMap(a => [prefix + (p.comb === " " ? " " : p.comb && a.loose && p.comb === ">" ? " " : p.comb) + a.css, ...(merged && a.css.startsWith(".") && a.css.includes(HOST) ? [prefix + a.css] : [])])).slice(0, 16);
     });
     return [...new Set(out)];
   }
@@ -110,7 +116,7 @@ export class ClassMap {
       if (n.type === "class" && ["link", "image", "table"].some(k => this.aliases.get(n.value)?.has(k as Kind)) && !this.scopes.has(n.value)) return n.toString().trim() + ":where(:not(.f2wp-w,.f2wp-i))";
       if (n.type !== "tag") return n.toString().trim();
       const name = n.value.toLowerCase();
-      const self = ["p", "div"].includes(name) ? `${name}:where(:not(.f2wp-t,.f2wp-w))` : name === "figure" ? "figure:where(:not(.f2wp-w))" : n.value;
+      const self = ["p", "div"].includes(name) ? `${name}:where(:not(.f2wp-t,.f2wp-w${name === "p" ? ",.f2wp-c" : ""}))` : name === "figure" ? "figure:where(:not(.f2wp-w))" : n.value;
       // Dans l'éditeur, le texte d'un bouton est un div modifiable et non un lien.
       if (name === "a") return this.retagged.has("a") ? ":is(a,:where(.t-a,div.wp-block-button__link))" : ":is(a,:where(div.wp-block-button__link))";
       return this.retagged.has(name) ? `:is(${self},:where(.t-${name}))` : self;

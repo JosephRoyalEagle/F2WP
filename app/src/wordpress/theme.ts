@@ -39,7 +39,8 @@ const base = (reset: { padding: boolean; border: boolean }) => `/* Neutralise le
 :where(.f2wp-w.wp-block-button) .wp-block-button__link{display:inline;width:auto;height:auto;text-align:inherit;word-break:normal}
 :where(.f2wp-w,.f2wp-fig).wp-block-image img{width:var(--f2wp-w,auto);height:var(--f2wp-h,auto);vertical-align:baseline}
 :where(.f2wp-nav).wp-block-navigation{display:block;gap:0}
-:where(.f2wp-nav) .wp-block-navigation__container{display:block;gap:0}
+:where(.f2wp-nav) .wp-block-navigation__container{display:block;gap:0;align-items:normal}
+:where(.f2wp-nav) .wp-block-navigation-item{background-color:transparent}
 .f2wp-nav .wp-block-navigation__container{flex-grow:0}
 :where(.f2wp-nav) .wp-block-navigation-item:not(.has-child){display:list-item;list-style:none}
 :where(.f2wp-nav) .wp-block-navigation-item__content{display:inline}
@@ -210,6 +211,9 @@ add_filter( 'render_block_core/navigation', function ( $html ) {
 	}
 	return $tags->get_updated_html();
 } );
+
+// Le texte s'affiche tel qu'il est écrit, sans guillemets ni apostrophes remplacés.
+add_filter( 'run_wptexturize', '__return_false' );
 
 add_action( 'wp_head', function () {
 	if ( is_page() && has_excerpt() ) {

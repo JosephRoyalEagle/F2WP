@@ -5,12 +5,13 @@ import type { Config } from "../config.ts";
 import type { Diagnostics } from "../diagnostics.ts";
 import { evaluate, resetBudget } from "../frontend/evaluate.ts";
 import { Project } from "../frontend/modules.ts";
+import { flatParts } from "../frontend/shell.ts";
 import { finishSite } from "../frontend/site.ts";
 import { Styles } from "../frontend/styles.ts";
 import type { IRNode, IRPage, IRSite } from "../ir.ts";
 import { jsxHost } from "./jsx.ts";
 import { libraries } from "./library.ts";
-import { flatParts, ReactRenderer } from "./render.ts";
+import { ReactRenderer } from "./render.ts";
 
 /**
  * Part du fichier d'entrée et rend ce qu'il affiche : routeur, contextes et mises en page
@@ -39,9 +40,7 @@ export async function analyzeReact(root: string, cfg: Config, diag: Diagnostics)
     diag.add("error", x.loc ? "SCRIPT_SYNTAX" : "NOT_STATIC", x.message, { file: entry, line: x.loc?.line ?? 1 });
   }
   if (!pages.length && !diag.count("error")) diag.add("error", "NO_PAGES", "Aucune page trouvée.", { file: entry }, "Déclarer les pages dans <Routes> ou createBrowserRouter.");
-  // « Services | Atelier Lumen » : WordPress ajoute déjà le nom du site.
-  for (const p of pages) { const [head, tail] = p.title.split(/\s+[|·–—-]\s+(?=[^|·–—]*$)/); if (tail === cfg.name && head) p.title = head; }
-  return finishSite({ framework: "react", project, diag, styles, shell: flatParts(shell), pages, active: renderer.active });
+  return finishSite({ framework: "react", name: cfg.name, project, diag, styles, shell: flatParts(shell), pages, active: renderer.active.map });
 }
 
 /** Argument de createRoot(…).render(…), root.render(…), hydrateRoot(el, …) ou ReactDOM.render(…, el). */

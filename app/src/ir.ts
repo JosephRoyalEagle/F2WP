@@ -1,6 +1,6 @@
 /**
  * Représentation intermédiaire (IR). C'est le contrat entre un adaptateur
- * (Vue, React, ou un autre demain) et le générateur WordPress.
+ * (Vue, React, Svelte, ou un autre demain) et le générateur WordPress.
  * Un adaptateur livre du HTML statique résolu : plus aucune notion de framework.
  */
 export type IRNode = IRElement | IRText | IRRaw | IRPageSlot | IRPart;

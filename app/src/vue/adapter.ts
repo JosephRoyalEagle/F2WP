@@ -42,7 +42,7 @@ export async function analyzeVue(root: string, cfg: Config, diag: Diagnostics): 
   const pages: IRPage[] = routes.map(r => ({ path: r.path, title: r.title ?? path.basename(r.file, ".vue").replace(/(Page|View)$/, ""), description: r.description, nodes: renderer.render(r.file) }));
 
   return finishSite({
-    framework: "vue", project, diag, styles: renderer.styles, shell, pages, scopeClasses: [...renderer.scopeNames],
+    framework: "vue", name: cfg.name, project, diag, styles: renderer.styles, shell, pages, scopeClasses: [...renderer.scopeNames],
     names: new Map(routes.filter(r => r.name).map(r => [r.name!, r.path])),
   });
 }

@@ -1,0 +1,7 @@
+{
+  "standard": "1.0",
+  "framework": "svelte",
+  "name": "Bois Clair",
+  "slug": "demo-svelte",
+  "description": "Menuiserie sur mesure"
+}

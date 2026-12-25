@@ -1,9 +1,9 @@
 # Architecture et décisions
 
 ```
-Projet Vue   ─► src/vue   ─┐
-                           ├─► src/ir.ts ─► src/wordpress ─┬─► site.wpress
-Projet React ─► src/react ─┘                               └─► thème.zip
+Projet Vue    ─► src/vue    ─┐
+Projet React  ─► src/react  ─┼─► src/ir.ts ─► src/wordpress ─┬─► site.wpress
+Projet Svelte ─► src/svelte ─┘                               └─► thème.zip
 ```
 
 `compile()` dans `src/build.ts` est le seul point d'entrée : pas d'affichage, pas d'écriture. La ligne de commande l'utilise, la future application de bureau aussi.
@@ -23,6 +23,9 @@ Projet React ─► src/react ─┘                               └─► th�
 10. **La coquille React est la mise en page commune à toutes les routes.** Les mises en page plus profondes sont intégrées au contenu de leurs pages.
 11. **Style actif de `NavLink`** : le lien reçoit une classe repère et les règles de ses classes actives sont doublées avec `[aria-current=page]`, que WordPress pose lui-même.
 12. **Les réglages par défaut du navigateur sont rétablis** (`theme.ts`) là où WordPress les modifie : `box-sizing`, soulignement et couleur des liens, aspect des boutons.
+13. **Svelte est lu par son compilateur officiel**, qui fournit seulement l'arbre du template. Scripts et styles en sont retirés avant l'analyse, puis lus par F2WP.
+14. **Lien actif avec SvelteKit** : l'état actif est une expression libre. La mise en page est donc rendue sans page, puis pour chaque page ; les classes qui diffèrent sur le lien de cette page donnent son style actif.
+15. **WordPress ne remplace pas les guillemets ni les apostrophes** (`run_wptexturize`) : le texte garde sa largeur et ses retours à la ligne d'origine.
 
 ## Ajouter un framework
 

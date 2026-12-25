@@ -7,17 +7,22 @@ import { babelParse } from "@vue/compiler-sfc";
 
 export class NotStatic extends Error { at?: { file: string; line?: number } }
 
-/** Ce qu'un adaptateur ajoute au langage : JSX et import() dynamique. Absent pour Vue. */
+/** Ce qu'un adaptateur ajoute au langage : JSX, runes, import() dynamique. Absent pour Vue. */
 export interface Host {
   file: string;
-  jsx(n: t.JSXElement | t.JSXFragment, scope: Scope): unknown;
+  jsx?(n: t.JSXElement | t.JSXFragment, scope: Scope): unknown;
+  /** Nom absent de la portée (runes et « $store » de Svelte). */
+  resolve?(name: string, scope: Scope): unknown;
   load(spec: string): Record<string, unknown>;
   /** Instruction sans effet sur le rendu initial (useEffect…) : true si elle est ignorée. */
   skips(n: t.Expression): boolean;
 }
 
 /** Équivalent fourni par F2WP pour une fonction de bibliothèque (useState, clsx…). */
-export class Native { readonly run: (...args: unknown[]) => unknown; constructor(run: (...args: unknown[]) => unknown) { this.run = run; } }
+export class Native {
+  readonly run: (...args: unknown[]) => unknown; readonly statics: Record<string, unknown>;
+  constructor(run: (...args: unknown[]) => unknown, statics: Record<string, unknown> = {}) { this.run = run; this.statics = statics; }
+}
 /** Résultat de import() : ses exports, sans promesse. */
 export class Loaded { readonly exports: Record<string, unknown>; constructor(exports: Record<string, unknown>) { this.exports = exports; } }
 
@@ -109,7 +114,7 @@ export function bind(p: t.Node, v: unknown, scope: Scope): void {
 export function member(o: unknown, k: string): unknown {
   if (o === null || o === undefined) throw new NotStatic(`lecture de « ${k} » sur une valeur vide`);
   if ((typeof o === "string" || Array.isArray(o)) && k === "length") return o.length;
-  if (o instanceof Closure && Object.hasOwn(o.statics, k)) return o.statics[k];
+  if ((o instanceof Closure || o instanceof Native) && Object.hasOwn(o.statics, k)) return o.statics[k];
   if (o instanceof Closure || o instanceof Native || isBuiltin(o)) throw new NotStatic(`accès à « ${k} » non pris en charge`);
   // Propriétés propres uniquement : ni prototype, ni constructeur.
   return Object.hasOwn(Object(o), k) ? (o as Record<string, unknown>)[k] : undefined;
@@ -142,7 +147,9 @@ function call(n: t.CallExpression | t.OptionalCallExpression, s: Scope): unknown
       const v = args()[0];
       return c.name === "computed" && v instanceof Closure ? invoke(v, []) : v;
     }
-    return invoke(evaluate(c, s), args());
+    const f = evaluate(c, s);
+    if (f == null && n.type === "OptionalCallExpression" && n.optional) return undefined;
+    return invoke(f, args());
   }
   if (c.type === "Import") {
     const spec = args()[0];
@@ -160,6 +167,7 @@ function call(n: t.CallExpression | t.OptionalCallExpression, s: Scope): unknown
     const target = o as Record<string, (...x: unknown[]) => unknown>;
     if (isBuiltin(o) && o.builtin === "Array" && k === "from" && !(Array.isArray(a[0]) || typeof a[0] === "string" || Number((a[0] as { length?: number })?.length) <= 10_000)) throw new NotStatic("Array.from trop long ou non analysable");
     if (isBuiltin(o) && STATICS[o.builtin]?.has(k)) return (globalThis as never as Record<string, typeof target>)[o.builtin]![k]!(...a);
+    if (Array.isArray(o) && (k === "keys" || k === "entries")) return k === "keys" ? o.map((_, i) => i) : o.map((v, i) => [i, v]);
     if (Array.isArray(o) && ARRAY.has(k)) return target[k]!(...a);
     if (typeof o === "string" && STRING.has(k)) {
       if ((k === "repeat" || k.startsWith("pad")) && Number(a[0]) > 10_000) throw new NotStatic("chaîne trop longue");
@@ -189,6 +197,7 @@ export function evaluate(n: t.Node | null | undefined, s: Scope): unknown {
     case "Identifier":
       if (n.name === "undefined") return undefined;
       if (!s.has(n.name) && GLOBALS.has(n.name)) return { builtin: n.name };
+      if (s.host?.resolve && !s.has(n.name)) { const v = s.host.resolve(n.name, s); if (v !== undefined) return v; }
       return s.get(n.name);
     case "TSAsExpression": case "TSSatisfiesExpression": case "TSNonNullExpression": case "ParenthesizedExpression":
       return evaluate(n.expression, s);
@@ -237,11 +246,17 @@ export function evaluate(n: t.Node | null | undefined, s: Scope): unknown {
       }
       break;
     }
+    case "NewExpression": {
+      // Classes fournies par F2WP (Spring, Tween…) ; aucune autre n'est instanciée.
+      const f = n.callee.type === "Identifier" && s.has(n.callee.name) ? s.get(n.callee.name) : undefined;
+      if (f instanceof Native) return f.run(...n.arguments.map(a => evaluate(a, s)));
+      break;
+    }
     case "ArrowFunctionExpression": case "FunctionExpression":
       if (n.async || n.generator) throw new NotStatic("fonction asynchrone");
       return new Closure(n.params, n.body, s);
     case "CallExpression": case "OptionalCallExpression": return call(n, s);
-    case "JSXElement": case "JSXFragment": if (s.host) return s.host.jsx(n, s);
+    case "JSXElement": case "JSXFragment": if (s.host?.jsx) return s.host.jsx(n, s);
   }
   throw new NotStatic(`syntaxe ${n.type} non prise en charge`);
 }
@@ -307,6 +322,9 @@ function run(body: t.Statement[], s: Scope): { value: unknown } | undefined {
   }
   return undefined;
 }
+
+/** Interprète une instruction isolée. */
+export const execute = (st: t.Statement, s: Scope): void => { run([st], s); };
 
 export function declare(st: t.VariableDeclaration, scope: Scope): void {
   for (const d of st.declarations) {

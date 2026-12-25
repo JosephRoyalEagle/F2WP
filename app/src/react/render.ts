@@ -4,6 +4,7 @@ import type { Diagnostics } from "../diagnostics.ts";
 import { Closure, invoke, Loaded, Native, NotStatic } from "../frontend/evaluate.ts";
 import { classes, hasSlot, kebab, resolveAssets } from "../frontend/html.ts";
 import type { Project } from "../frontend/modules.ts";
+import { ActiveMarks, PartNames, splitSingle, titleFrom } from "../frontend/shell.ts";
 import type { Styles } from "../frontend/styles.ts";
 import { ASSET, isElement, type IRElement, type IRNode, type IRPage, type Loc } from "../ir.ts";
 import { Fragment, HostComponent, JsxNode, Missing, type Props } from "./jsx.ts";
@@ -22,13 +23,13 @@ export class ReactRenderer {
   /** Page en cours ; undefined pendant le rendu de la coquille. */
   path: string | undefined;
   outletContext: unknown;
-  readonly active = new Map<string, string[]>();
+  readonly active = new ActiveMarks("nav-active");
   pages: Page[] | undefined;
   private common: Route[] = [];
   private routeContexts = new Map<Context, unknown>();
   private contexts = new Map<Context, unknown>();
   private outlet?: () => IRNode[];
-  private partNames = new Map<string, string>();
+  private parts = new PartNames();
   private head: { title?: string; description?: string } = {};
   private depth = 0;
   private svg = false;
@@ -72,12 +73,7 @@ export class ReactRenderer {
     const nodes = this.render(invoke(f, [n.props]));
     // Coquille du site : chaque composant y devient une zone partagée, sauf s'il contient la page.
     if (this.path !== undefined || !nodes.length || hasSlot(nodes)) return nodes;
-    const body = JSON.stringify(unpart(nodes), (k, v) => k === "loc" ? undefined : v as unknown);
-    const base = kebab(n.name.split(".").pop()!);
-    let name = base;
-    for (let i = 2; this.partNames.has(name) && this.partNames.get(name) !== body; i++) name = `${base}-${i}`;
-    this.partNames.set(name, body);
-    return [{ type: "part", name, children: nodes }]; // aplati par flatParts()
+    return [this.parts.wrap(n.name.split(".").pop()!, nodes)];
   }
 
   html(tag: string, props: Props, children: unknown, n: JsxNode): IRNode[] {
@@ -116,14 +112,6 @@ export class ReactRenderer {
       : k === "defaultValue" ? "value" : k === "defaultChecked" ? "checked" : k === "xlinkHref" ? "xlink:href"
       : this.svg ? (SVG_KEBAB.has(k) ? kebab(k) : k) : k.toLowerCase();
     el.attrs[name] = v === true ? "" : String(v);
-  }
-
-  /** Classe repère d'un lien, dont les classes « actives » dépendent de la page affichée. */
-  activeMark(names: string[]): string {
-    for (const [mark, list] of this.active) if (list.join(" ") === names.join(" ")) return mark;
-    const mark = this.active.size ? `nav-active-${this.active.size + 1}` : "nav-active";
-    this.active.set(mark, names);
-    return mark;
   }
 
   href(to: unknown): string {
@@ -220,36 +208,17 @@ export class ReactRenderer {
     const leaf = p.chain.at(-1)!;
     this.path = p.path; this.head = {}; this.contexts = this.routeContexts;
     const nodes = this.chain(p.chain.slice(this.common.length), () => []);
-    return { path: p.path, title: leaf.title ?? this.head.title ?? (p.path === "/" ? "Accueil" : titleFrom(p.path)), description: leaf.description ?? this.head.description, nodes };
+    return { path: p.path, title: leaf.title ?? this.head.title ?? titleFrom(p.path), description: leaf.description ?? this.head.description, nodes };
   }
 
-  /** Site d'une seule page, sans routeur : l'en-tête et le pied de page sont séparés du contenu. */
+  /** Site d'une seule page, sans routeur. */
   single(nodes: IRNode[]): { shell: IRNode[]; page: IRPage } {
-    const solid = (list: IRNode[]) => list.filter(n => n.type !== "text" || n.value.trim());
-    const root = (n: IRNode | undefined): string => !n ? "" : n.type === "part" ? (solid(n.children).length === 1 ? root(solid(n.children)[0]) : "") : isElement(n) ? n.tag : "";
-    const split = (list: IRNode[]): [IRNode[], IRNode[]] => {
-      const all = solid(list), only = all[0];
-      const semantic = /^(header|nav|footer|main|section|article)$/.test(root(only));
-      if (all.length === 1 && only?.type === "part" && !semantic) return split(only.children); // App lui-même
-      if (all.length === 1 && only && isElement(only) && !semantic) {
-        const [shell, body] = split(only.children);
-        return [[{ ...only, children: shell }], body];
-      }
-      let a = 0, b = all.length;
-      while (a < b && /^(header|nav)$/.test(root(all[a]))) a++;
-      while (b > a && root(all[b - 1]) === "footer") b--;
-      return [[...all.slice(0, a), { type: "page-slot" }, ...all.slice(b)], all.slice(a, b)];
-    };
-    const [shell, body] = split(nodes);
-    return { shell, page: { path: "/", title: this.head.title ?? "Accueil", description: this.head.description, nodes: unpart(body) } };
+    const { shell, body } = splitSingle(nodes);
+    return { shell, page: { path: "/", title: this.head.title ?? "Accueil", description: this.head.description, nodes: body } };
   }
 }
 
-/** Une zone partagée n'en contient pas d'autre. */
-export const flatParts = (nodes: IRNode[]): IRNode[] => nodes.map(n => n.type === "part" ? { ...n, children: unpart(n.children) } : isElement(n) ? { ...n, children: flatParts(n.children) } : n);
-const unpart = (nodes: IRNode[]): IRNode[] => nodes.flatMap(n => n.type === "part" ? unpart(n.children) : isElement(n) ? [{ ...n, children: unpart(n.children) }] : [n]);
 const text = (nodes: IRNode[]): string => nodes.map(n => n.type === "text" ? n.value : isElement(n) ? text(n.children) : "").join("");
-const titleFrom = (p: string) => { const s = p.split("/").pop()!.replace(/-/g, " "); return s.charAt(0).toUpperCase() + s.slice(1); };
 
 function styleText(v: unknown): string {
   if (!v || typeof v !== "object") return "";

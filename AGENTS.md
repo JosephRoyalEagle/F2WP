@@ -36,13 +36,18 @@ app/src/
     modules.ts            résolution des fichiers et des imports
     styles.ts tailwind.ts CSS, CSS Modules, Sass, Tailwind
     site.ts html.ts       liens, classes actives, ressources
+    shell.ts              zones partagées, site d'une page
   vue/                    adaptateur Vue
+  svelte/                 adaptateur Svelte et SvelteKit
+    component.ts          rendu des composants, snippets, slots
+    library.ts            équivalents des runes, des stores et de $app/*
+    style.ts              isolation des <style>
   react/                  adaptateur React
     jsx.ts                JSX → arbre d'éléments
     library.ts            équivalents de React, React Router et clsx
     render.ts             rendu, contextes, routes, mises en page
   wordpress/              IR → blocs, thème, base de données, .wpress
-app/test/                 engine.test.ts (moteur, Vue), react.test.ts, fixtures/
+app/test/                 engine.test.ts (moteur, Vue), react.test.ts, svelte.test.ts, fixtures/
 app/examples/             sites de démonstration, utilisés par les tests
 ```
 
@@ -52,7 +57,7 @@ app/examples/             sites de démonstration, utilisés par les tests
 2. **Ne rien perdre en silence.** Un contenu non convertible produit un diagnostic avec code, fichier, ligne et, si possible, une solution. `error` bloque l'export ; `warning` signale une perte ; `info` renseigne.
 3. **Rester dans la racine du projet.** Toute lecture passe par `Project.resolve` ou `Project.packagePath`.
 4. **Blocs natifs seulement**, au format exact que Gutenberg enregistre. Un écart affiche « contenu invalide » dans l'éditeur.
-5. **Le générateur WordPress ignore les frameworks.** Ce qui est propre à Vue ou React reste dans son adaptateur.
+5. **Le générateur WordPress ignore les frameworks.** Ce qui est propre à Vue, React ou Svelte reste dans son adaptateur.
 6. **Ne jamais toucher aux utilisateurs** dans le SQL. Préfixe des tables : `SERVMASK_PREFIX_`, une requête par ligne.
 7. **Échapper selon la destination** : HTML, JSON de bloc, PHP et SQL ont chacun leur fonction.
 
@@ -68,8 +73,10 @@ app/examples/             sites de démonstration, utilisés par les tests
 - **Gutenberg déplace les classes** sur un conteneur (`figure`, `div.wp-block-button`, `li`). Tout nouveau bloc doit déclarer où elles vont dans `ClassMap` (`plain`, `alias`, `retag`), sinon le CSS ne s'applique plus.
 - **Ordre du CSS sur le site public** : `@layer wp-blocks`, puis `@layer f2wp-base`, puis le CSS du site hors couche. Dans l'éditeur, rien n'est en couche.
 - **React** : les composants sont interprétés comme des fonctions. Un hook ou un composant de bibliothèque absent de `library.ts` est refusé si l'affichage en dépend.
+- **Svelte** : le lien actif est trouvé en rendant la mise en page une fois par page et en comparant les classes (`compare` dans `svelte/adapter.ts`).
+- **Menus** : WordPress réunit sur un même `<li>` ses classes et celles du lien. Les classes du `<li>` se déclarent avec `ClassMap.item()`.
 - **Zones partagées** : dans la coquille du site, chaque composant devient un élément de modèle, sauf s'il contient la page.
-- L'évaluateur est partagé : les comportements propres à React sont conditionnés par `scope.host`. Relancer les tests des deux adaptateurs.
+- L'évaluateur est partagé : les comportements propres à React et Svelte passent par `scope.host`. Relancer les tests de tous les adaptateurs.
 
 ## Vérifier dans WordPress
 
