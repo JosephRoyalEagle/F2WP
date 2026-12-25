@@ -76,5 +76,3 @@ Le framework est reconnu d'après `package.json`. Lancer ensuite `check` sur le 
 - [Standard F2WP](app/docs/STANDARD.md) : les règles à suivre pour écrire un site convertible.
 - [Architecture](app/docs/ARCHITECTURE.md) : le fonctionnement interne et les décisions.
 - [AGENTS.md](AGENTS.md) : le guide pour modifier F2WP, agents de code compris.
-
-Le dossier `docs/` contient les références (WordPress, All-in-One WP Migration, premier prototype). Le code est dans `app/`. WordPress 7.2 n'est pas versionné : pour l'avoir sous la main, le télécharger sur wordpress.org et l'extraire dans `docs/wordpress`.

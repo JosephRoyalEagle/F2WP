@@ -7,6 +7,5 @@ build/
 .env
 .env.*
 
-# Référence publique et volumineuse (180 Mo), à télécharger sur wordpress.org
-/docs/wordpress/
-/docs/wordpress-*.zip
+# Documents de référence, gardés en local
+/docs/

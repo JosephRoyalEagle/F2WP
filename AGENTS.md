@@ -4,7 +4,7 @@ Guide pour travailler sur le code de F2WP. Présentation du produit : [README.md
 
 ## Repères
 
-- Le code est dans `app/`. **Ne pas modifier `docs/`** : ce sont des références (WordPress, All-in-One WP Migration, ancien prototype).
+- Le code est dans `app/`.
 - TypeScript exécuté directement par Node (≥ 22.18), sans étape de build.
 - L'interface, les messages, les commentaires et la documentation sont en français.
 
