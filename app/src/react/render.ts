@@ -1,9 +1,11 @@
 /** Rend l'arbre React dans son état initial, en HTML statique (IR). */
 import path from "node:path";
 import type { Diagnostics } from "../diagnostics.ts";
+import { visit } from "../frontend/browser.ts";
 import { hasChannel, replacedByForm } from "../forms.ts";
 import { Closure, invoke, Loaded, Native, NotStatic } from "../frontend/evaluate.ts";
 import { classes, hasSlot, kebab, resolveAssets } from "../frontend/html.ts";
+import { heading, isDynamic, type Params, refuse, supported } from "../frontend/dynamic.ts";
 import type { Project } from "../frontend/modules.ts";
 import { ActiveMarks, PartNames, splitSingle, titleFrom } from "../frontend/shell.ts";
 import type { Styles } from "../frontend/styles.ts";
@@ -23,6 +25,7 @@ export class ReactRenderer {
   here: Loc = { file: "", line: 1 };
   /** Page en cours ; undefined pendant le rendu de la coquille. */
   path: string | undefined;
+  params: Params = {};
   outletContext: unknown;
   readonly active = new ActiveMarks("nav-active");
   pages: Page[] | undefined;
@@ -180,7 +183,7 @@ export class ReactRenderer {
       for (const r of list) {
         const full = `${r.path?.startsWith("/") ? "" : base + "/"}${r.path ?? ""}`.replace(/\/+/g, "/").replace(/(.)\/$/, "$1") || "/";
         if (r.path?.includes("*")) { this.diag.add("info", "ROUTE_404", `Route ${full} ignorée : WordPress gère la page 404.`, r.loc); continue; }
-        if (full.includes(":")) { this.diag.add("error", "DYNAMIC_ROUTE", `Route dynamique non prise en charge : ${full}`, r.loc, "Déclarer une route par page."); continue; }
+        if (!supported(full)) { refuse(this.diag, full, r.loc); continue; }
         if (r.children.length) { walk(r.children, full, r.node ? [...chain, r] : chain); continue; }
         if (r.node?.name === "Navigate") { this.diag.add("warning", "REDIRECT", `Redirection ignorée : ${full}`, r.loc); continue; }
         if (!r.node) { this.diag.add("error", "ROUTER", `La route ${full} n'a pas d'élément.`, r.loc); continue; }
@@ -213,11 +216,12 @@ export class ReactRenderer {
     try { return outlet(); } finally { this.outletContext = before; this.outlet = outlet; }
   }
 
-  page(p: Page): IRPage {
+  page(p: Page, at = p.path, params: Params = {}): IRPage {
     const leaf = p.chain.at(-1)!;
-    this.path = p.path; this.head = {}; this.contexts = this.routeContexts;
+    visit(at);
+    this.path = at; this.params = params; this.head = {}; this.contexts = this.routeContexts;
     const nodes = this.chain(p.chain.slice(this.common.length), () => []);
-    return { path: p.path, title: leaf.title ?? this.head.title ?? titleFrom(p.path), description: leaf.description ?? this.head.description, nodes };
+    return { path: at, title: (isDynamic(p.path) ? this.head.title ?? heading(nodes) : leaf.title ?? this.head.title) ?? titleFrom(at), description: leaf.description ?? this.head.description, nodes };
   }
 
   /** Site d'une seule page, sans routeur. */

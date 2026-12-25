@@ -42,12 +42,15 @@ app/src/
   cli.ts, build.ts        commande ; compile(), point d'entrée unique du moteur
   config.ts               f2wp.config.json et détection du framework
   ir.ts                   IRSite : contrat entre adaptateurs et générateur
-  forms.ts                formulaires WhatsApp et e-mail, sur l'IR
+  forms.ts reveal.ts      formulaires WhatsApp et e-mail, apparition au défilement, sur l'IR
+  burger.ts dialogs.ts    bouton de menu relié à WordPress, fenêtres ouvertes retirées, sur l'IR
   bootstrap.ts            composants Bootstrap → HTML natif, sur l'IR
   frontend/               commun aux adaptateurs
     evaluate.ts           interpréteur statique de JavaScript
+    browser.ts observe.ts état initial du navigateur ; directives et actions d'apparition
     modules.ts            résolution des fichiers et des imports
     styles.ts tailwind.ts CSS, CSS Modules, Sass, Tailwind
+    dynamic.ts            routes à paramètre : une page par lien trouvé
     site.ts html.ts       liens, classes actives, ressources
     shell.ts              zones partagées, site d'une page
   vue/                    adaptateur Vue

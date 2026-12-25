@@ -81,7 +81,8 @@ export function libraries(r: ReactRenderer): (spec: string, name: string) => unk
       if (r.path === undefined) throw new NotStatic("useLocation() change selon la page et ne peut pas servir dans une zone partagée ; pour le lien actif, utiliser <NavLink>");
       return { pathname: r.path, search: "", hash: "", state: null, key: "default" };
     }),
-    useParams: unavailable("useParams", "dépend de l'adresse visitée"), useSearchParams: unavailable("useSearchParams", "dépend de l'adresse visitée"),
+    useParams: native(() => { if (r.path === undefined) throw new NotStatic("useParams() change selon la page et ne peut pas servir dans une zone partagée"); return r.params; }),
+    useSearchParams: unavailable("useSearchParams", "dépend de l'adresse visitée"),
     useLoaderData: unavailable("useLoaderData", "dépend d'un chargement : placer les données dans un fichier local"),
   };
   const clsx: Record<string, unknown> = { clsx: native((...a: unknown[]) => classes(a)) };

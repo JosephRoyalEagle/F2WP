@@ -31,6 +31,9 @@ const HOST = ":where(.f2wp-w,.f2wp-i)";
 /** Équivalent de CSS.escape() pour une classe (Tailwind : « md:w-1/2 »). */
 const cssClass = (c: string) => "." + c.replace(/[^\w\u0080-\uffff-]/g, "\\$&").replace(/^(-?)(\d)/, (_, d: string, n: string) => `${d}\\3${n} `);
 
+/** Avec la classe que le script du thème posera au même endroit (voir reveal.ts). */
+const withRevealed = (c = "") => c.split(/\s+/).filter(Boolean).flatMap(x => x.startsWith("f2wp-reveal-") ? [x, x.slice(12)] : [x]);
+
 export class ClassMap {
   /** Classes générées pour <style scoped>. */
   readonly scopes = new Set<string>();
@@ -39,15 +42,17 @@ export class ClassMap {
   private retagged = new Set<string>();
   private items = new Set<string>(["current-menu-item"]);
   private extra = new Map<string, string>();
+  private inline = new Map<string, string>();
 
-  plain(c?: string) { c?.split(/\s+/).forEach(x => x && this.plains.add(x)); }
+  plain(c?: string) { withRevealed(c).forEach(x => this.plains.add(x)); }
   alias(c: string | undefined, kind: Kind) {
-    c?.split(/\s+/).forEach(x => { if (x) this.aliases.set(x, (this.aliases.get(x) ?? new Set()).add(kind)); });
+    withRevealed(c).forEach(x => { if (x) this.aliases.set(x, (this.aliases.get(x) ?? new Set()).add(kind)); });
   }
   /** Classes d'un <li> de menu : WordPress les réunit avec celles de son lien. */
   item(c?: string) { this.plain(c); c?.split(/\s+/).forEach(x => x && this.items.add(x)); }
   retag(tag: string) { this.retagged.add(tag); }
-  inlineStyle(style: string) { const c = "i-" + shortHash(style); this.extra.set(c, `.${c}{${style}}`); return c; }
+  /** Classe triplée : un style en ligne l'emporte sur les règles du site. */
+  inlineStyle(style: string) { const c = "i-" + shortHash(style); this.inline.set(c, `.${c}.${c}.${c}{${style}}`); return c; }
   size(w: string, h: string) {
     const px = (v: string) => /^\d+$/.test(v) ? v + "px" : v;
     const c = "i-" + shortHash(w + "x" + h);
@@ -55,7 +60,7 @@ export class ClassMap {
     return c;
   }
   /** Styles en ligne, à placer après la feuille du site. */
-  extraCss() { return [...this.extra.values()].join("\n"); }
+  extraCss() { return [...this.extra.values(), this.rewrite([...this.inline.values()].join("\n"))].join("\n"); }
 
   rewrite(css: string): string {
     const root = flattenLayers(postcss([nested()]).process(css, { from: undefined }).root as postcss.Root);
@@ -86,7 +91,9 @@ export class ClassMap {
       const before = parts[i - 1]?.nodes ?? [];
       const merged = (p.comb === " " || p.comb === ">") && before.some(n => n.type === "class")
         && before.every(n => n.type === "class" ? this.items.has(n.value) : n.type === "tag" ? n.value === "li" : n.type === "pseudo" || n.type === "attribute");
-      out = out.flatMap(prefix => alts.flatMap(a => [prefix + (p.comb === " " ? " " : p.comb && a.loose && p.comb === ">" ? " " : p.comb) + a.css, ...(merged && a.css.startsWith(".") && a.css.includes(HOST) ? [prefix + a.css] : [])])).slice(0, 16);
+      // « .logo img.x » : le lien et son image partagent le même bloc, donc le même conteneur.
+      const shared = (prefix: string) => (p.comb === " " || p.comb === ">") ? prefix.match(/^(.*\.a-[^\s>:]+)>(?::where\(a\)|a)$/)?.[1] : undefined;
+      out = out.flatMap(prefix => alts.flatMap(a => [...(shared(prefix) && a.css.startsWith(".") && a.css.includes(HOST) ? [shared(prefix) + a.css] : []), prefix + (p.comb === " " ? " " : p.comb && a.loose && p.comb === ">" ? " " : p.comb) + a.css, ...(merged && a.css.startsWith(".") && a.css.includes(HOST) ? [prefix + a.css] : [])])).slice(0, 16);
     });
     return [...new Set(out)];
   }

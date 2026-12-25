@@ -6,7 +6,9 @@ import { NodeTypes, type DirectiveNode, type ElementNode, type TemplateChildNode
 import { isElement, type IRElement, type IRNode } from "../ir.ts";
 import type { Diagnostics } from "../diagnostics.ts";
 import { hasChannel, replacedByForm } from "../forms.ts";
-import { bind, declare, evaluate, parseExpression, Scope } from "../frontend/evaluate.ts";
+import { fill, isDynamic } from "../frontend/dynamic.ts";
+import { bind, Closure, declare, evaluate, Native, NotStatic, parseExpression, Scope } from "../frontend/evaluate.ts";
+import { appearance } from "../frontend/observe.ts";
 import { ComponentRef, type Project } from "../frontend/modules.ts";
 import { camel, classes, hasSlot, kebab, resolveAssets } from "../frontend/html.ts";
 import { compileSass, Styles } from "../frontend/styles.ts";
@@ -28,11 +30,26 @@ export class Renderer {
   private cache = new Map<string, Component>();
   readonly scopeNames = new Set<string>();
   private depth = 0;
+  /** Page en cours, vue par useRoute() et $route ; absente dans la coquille. */
+  route?: Record<string, unknown>;
+  /** Routes nommées : nom → chemin, avec ses paramètres. */
+  routes = new Map<string, string>();
+  /** Directives globales : app.directive("reveal", …). */
+  directives = new Map<string, unknown>();
   /** Dans un formulaire dont le thème assure l'envoi. */
   private form = false;
   private project: Project;
   private diag: Diagnostics;
-  constructor(project: Project, diag: Diagnostics) { this.project = project; this.diag = diag; this.styles = new Styles(project, diag); }
+  constructor(project: Project, diag: Diagnostics) { this.project = project; this.diag = diag; this.styles = new Styles(project, diag);
+    const noop = new Native(() => undefined);
+    const router: Record<string, unknown> = { useRoute: new Native(() => this.current()), useRouter: new Native(() => ({ push: noop, replace: noop, back: noop, go: noop })) };
+    project.library = (spec, name) => spec === "vue-router" ? router[name] ?? new NotStatic(`« ${name} » (vue-router) n'a pas d'équivalent statique`) : undefined;
+  }
+
+  private current() {
+    if (!this.route) throw new NotStatic("useRoute() change selon la page et ne peut pas servir dans App.vue ni dans une zone partagée ; pour le lien actif, utiliser .router-link-active");
+    return this.route;
+  }
 
   load(file: string): Component {
     const hit = this.cache.get(file);
@@ -148,6 +165,7 @@ export class Renderer {
       scope.set(k, props[k]);
     }
     scope.set(comp.propsVar ?? "$props", props);
+    if (this.route) scope.set("$route", this.route);
     scope.set("$slots", Object.fromEntries(Object.keys(slots).map(k => [k, true])));
     for (const st of comp.body) {
       if (st.type === "FunctionDeclaration" && st.id)
@@ -258,7 +276,11 @@ export class Renderer {
         case "on": if (!this.form || !replacedByForm(arg(p), names)) this.diag.add("warning", "INTERACTION", `L'interaction @${arg(p)} n'est pas convertie.`, at, "Menu mobile : <nav>. FAQ : <details>. Le reste : CSS, ou bloc WordPress ajouté après import."); break;
         case "model": if (!this.form) this.diag.add("warning", "INTERACTION", "v-model n'est pas converti.", at); break;
         case "if": case "else-if": case "else": case "for": case "slot": case "once": case "memo": case "cloak": case "pre": break;
-        default: this.diag.add("warning", "DIRECTIVE", `La directive v-${p.name} est ignorée.`, at);
+        default: {
+          const found = this.appears(p, ctx, scope, n);
+          if (found) { add("class", found.classes); if (found.style) add("style", found.style.slice(0, -1)); add("data-f2wp-reveal", found.reveal); break; }
+          this.diag.add("warning", "DIRECTIVE", `La directive v-${p.name} est ignorée.`, at, "Apparition au défilement : utiliser une classe et l'attribut data-f2wp-reveal (voir le Standard).");
+        }
       }
     }
     delete attrs.key; delete attrs.ref;
@@ -292,8 +314,9 @@ export class Renderer {
       const { to, activeClass: _a, replace: _r, ...rest } = attrs as Record<string, unknown>;
       let href = to;
       if (to && typeof to === "object") {
-        const o = to as { name?: string; path?: string; hash?: string };
-        href = o.path ?? (o.name ? `route:${o.name}` : ""); if (o.hash) href = String(href) + o.hash;
+        const o = to as { name?: string; path?: string; hash?: string; params?: Record<string, unknown> };
+        const pattern = o.name ? this.routes.get(o.name) : undefined;
+        href = o.path ?? (pattern && isDynamic(pattern) ? fill(pattern, { ...this.route?.params as object, ...o.params }) : undefined) ?? (o.name ? `route:${o.name}` : ""); if (o.hash) href = String(href) + o.hash;
       }
       return this.html("a", { ...rest, href: String(href ?? "") }, n, ctx, scope);
     }
@@ -302,6 +325,16 @@ export class Renderer {
       return [];
     }
     return this.html(n.tag, attrs, n, ctx, scope, html, text);
+  }
+
+  /** Directive d'apparition au défilement, déclarée dans le composant (vReveal) ou pour tout le site. */
+  private appears(p: DirectiveNode, ctx: Ctx, scope: Scope, n: ElementNode) {
+    const local = camel("v-" + p.name);
+    let d: unknown = this.directives.get(p.name);
+    try { if (scope.has(local)) d = scope.get(local); } catch { return undefined; }
+    if (d && typeof d === "object" && !(d instanceof Closure)) d = ["mounted", "beforeMount", "created"].map(k => (d as Record<string, unknown>)[k]).find(f => f && appearance(f, {}));
+    if (!d || !appearance(d, {})) return undefined;
+    return appearance(d, { value: p.exp ? this.eval(exp(p), ctx, scope, n) : undefined, arg: p.arg ? arg(p) : undefined, modifiers: Object.fromEntries(p.modifiers.map(m => [m.content, true])) });
   }
 
   private html(tag: string, attrs: Record<string, unknown>, n: ElementNode, ctx: Ctx, scope: Scope, html?: unknown, text?: unknown): IRNode[] {

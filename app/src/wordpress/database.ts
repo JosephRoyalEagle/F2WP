@@ -19,6 +19,7 @@ export function buildDatabase(cfg: Config, site: IRSite, media: MediaRegistry, p
   const date = now.toISOString().slice(0, 19).replace("T", " ");
   const sql = ["-- F2WP", ...["posts", "postmeta", "comments", "commentmeta", "term_relationships"].map(t => `DELETE FROM \`${PREFIX}${t}\`;`)];
   let next = 1;
+  const missing: string[] = [];
   const pageId = new Map(site.pages.map(p => [p.path, ++next]));
   const lib = media.files.filter(f => f.inLibrary);
   const fileId = new Map(lib.map(f => [f.index, ++next]));
@@ -37,6 +38,15 @@ export function buildDatabase(cfg: Config, site: IRSite, media: MediaRegistry, p
   }));
   const meta = (id: number, k: string, v: string) => sql.push(insert("postmeta", { post_id: id, meta_key: k, meta_value: v }));
 
+  // « /services/web » sans page « /services » : un parent en brouillon porte le début de l'adresse, sans être visible.
+  for (const p of site.pages) for (let at = p.path; (at = at.slice(0, at.lastIndexOf("/")));) if (!pageId.has(at)) {
+    pageId.set(at, ++next);
+    missing.push(at);
+  }
+  for (const at of missing.sort()) {
+    const slash = at.lastIndexOf("/"), name = at.slice(slash + 1);
+    post(pageId.get(at)!, { post_title: `${name.charAt(0).toUpperCase() + name.slice(1)} (dossier d'adresses, à garder)`, post_name: name, post_status: "draft", post_parent: slash > 0 ? pageId.get(at.slice(0, slash))! : 0 });
+  }
   site.pages.forEach((p, i) => {
     const slash = p.path.lastIndexOf("/");
     post(pageId.get(p.path)!, {

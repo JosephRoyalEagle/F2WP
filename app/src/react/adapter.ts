@@ -4,6 +4,8 @@ import type * as t from "@babel/types";
 import type { Config } from "../config.ts";
 import type { Diagnostics } from "../diagnostics.ts";
 import { evaluate, resetBudget } from "../frontend/evaluate.ts";
+import { singlePage } from "../frontend/browser.ts";
+import { crawl, isDynamic } from "../frontend/dynamic.ts";
 import { Project } from "../frontend/modules.ts";
 import { flatParts } from "../frontend/shell.ts";
 import { finishSite } from "../frontend/site.ts";
@@ -19,6 +21,7 @@ import { ReactRenderer } from "./render.ts";
  */
 export async function analyzeReact(root: string, cfg: Config, diag: Diagnostics): Promise<IRSite> {
   resetBudget();
+  singlePage(!usesRouter(root));
   const project = new Project(root), styles = new Styles(project, diag), renderer = new ReactRenderer(project, diag, styles);
   project.library = libraries(renderer);
   project.host = (file, source) => jsxHost(file, source, diag, spec => project.importValue(spec, "*", file) as Record<string, unknown>);
@@ -32,7 +35,12 @@ export async function analyzeReact(root: string, cfg: Config, diag: Diagnostics)
     if (!app) diag.add("error", "ENTRY", "Aucun appel à createRoot(…).render(…) trouvé.", { file: entry, line: 1 });
     else {
       const nodes = renderer.render(evaluate(app, mod.scope));
-      if (renderer.pages) { shell = nodes; pages = renderer.pages.map(p => renderer.page(p)); }
+      if (renderer.pages) {
+        shell = nodes;
+        pages = renderer.pages.filter(p => !isDynamic(p.path)).map(p => renderer.page(p));
+        const patterns = renderer.pages.filter(p => isDynamic(p.path)).map(p => ({ ...p, loc: p.chain.at(-1)!.loc }));
+        pages.push(...crawl(patterns, shell, pages, diag, (at, p, params) => { resetBudget(); return renderer.page(p, at, params); }));
+      }
       else { const one = renderer.single(nodes); shell = one.shell; pages = [one.page]; }
     }
   } catch (e) {
@@ -41,6 +49,12 @@ export async function analyzeReact(root: string, cfg: Config, diag: Diagnostics)
   }
   if (!pages.length && !diag.count("error")) diag.add("error", "NO_PAGES", "Aucune page trouvée.", { file: entry }, "Déclarer les pages dans <Routes> ou createBrowserRouter.");
   return finishSite({ framework: "react", name: cfg.name, project, diag, styles, shell: flatParts(shell), pages, active: renderer.active.map });
+}
+
+/** Sans package.json lisible, on suppose un routeur : l'adresse de la page n'est alors connue que dans les pages. */
+function usesRouter(root: string): boolean {
+  try { const p = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")); return Object.keys({ ...p.dependencies, ...p.devDependencies }).some(d => /router|wouter/.test(d)); }
+  catch { return true; }
 }
 
 /** Argument de createRoot(…).render(…), root.render(…), hydrateRoot(el, …) ou ReactDOM.render(…, el). */

@@ -6,9 +6,12 @@ import { babelParse } from "@vue/compiler-sfc";
 import { parse, type AST } from "svelte/compiler";
 import type { Diagnostics } from "../diagnostics.ts";
 import { hasChannel, replacedByForm } from "../forms.ts";
+import { visit } from "../frontend/browser.ts";
+import type { Params } from "../frontend/dynamic.ts";
 import { bind, Closure, declare, evaluate, execute, hoist, Native, NotStatic, parseExpression, Scope, type Host } from "../frontend/evaluate.ts";
 import { classes, hasSlot, kebab, resolveAssets } from "../frontend/html.ts";
 import { ComponentRef, type Project } from "../frontend/modules.ts";
+import { appearance } from "../frontend/observe.ts";
 import { PartNames } from "../frontend/shell.ts";
 import { compileSass, type Styles } from "../frontend/styles.ts";
 import type { IRElement, IRNode, Loc } from "../ir.ts";
@@ -35,7 +38,7 @@ export class SvelteRenderer {
   shell = false;
   head: { title?: string; description?: string } = {};
   contexts = new Map<unknown, unknown>();
-  readonly pageState: { url: Record<string, unknown>; route: { id: string }; params: object; data: unknown; status: number; error: null; form: null; state: object } =
+  readonly pageState: { url: Record<string, unknown>; route: { id: string }; params: Params; data: unknown; status: number; error: null; form: null; state: object } =
     { url: {}, route: { id: "" }, params: {}, data: {}, status: 200, error: null, form: null, state: {} };
   private parts = new PartNames();
   private cache = new Map<string, Component>();
@@ -47,7 +50,8 @@ export class SvelteRenderer {
   constructor(project: Project, diag: Diagnostics, styles: Styles) { this.project = project; this.diag = diag; this.styles = styles; this.visit(NO_PATH); }
 
   /** Change la page vue par $app/state et $app/stores. */
-  visit(p: string, data: unknown = {}) {
+  visit(p: string, data: unknown = {}, params: Params = {}) {
+    this.pageState.params = params; visit(p === NO_PATH ? undefined : p);
     Object.assign(this.pageState.url, { pathname: p, href: p, search: "", hash: "", origin: "", searchParams: {} });
     this.pageState.route.id = p; this.pageState.data = data;
     this.parts = new PartNames(); this.ids = 0;
@@ -336,7 +340,15 @@ export class SvelteRenderer {
         if (!element) { try { out[a.name] = evaluate(parseExpression(this.code(ctx, a.expression as unknown as Range)), scope); } catch { /* valeur initiale inconnue : la prop garde son défaut */ } }
         else if (/^(value|checked|group|open)$/.test(a.name)) lost(`bind:${a.name}`, a, "model");
         break;
-      default: break; // use:, transition:, animate:, let:, {@attach} : sans effet sur le rendu initial
+      case "UseDirective": {
+        // Une action qui n'affiche rien au défilement est sans effet sur le rendu initial.
+        let action: unknown;
+        try { action = scope.get(a.name); } catch { /* bibliothèque externe */ }
+        const found = element && action instanceof Closure ? appearance(action, a.expression ? this.eval(ctx, a.expression, scope) : undefined) : undefined;
+        if (found) { on.push(...found.classes); if (found.style) style.push(found.style.slice(0, -1)); out["data-f2wp-reveal"] = found.reveal; }
+        break;
+      }
+      default: break; // transition:, animate:, let:, {@attach} : sans effet sur le rendu initial
     }
     if (on.length) out.class = [out.class, on];
     if (style.length) out.style = [out.style, ...style].filter(x => typeof x === "string" && x).map(x => (x as string).trim().replace(/;$/, "")).join(";");

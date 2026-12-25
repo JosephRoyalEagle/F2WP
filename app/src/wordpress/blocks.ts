@@ -1,6 +1,7 @@
 /** IR → blocs Gutenberg natifs. Le balisage doit être exactement celui que produit l'éditeur. */
 import { hasChannel } from "../forms.ts";
 import { ASSET, isElement, type IRElement, type IRNode } from "../ir.ts";
+import { BURGER_NAV } from "../burger.ts";
 import type { Diagnostics } from "../diagnostics.ts";
 import type { Config } from "../config.ts";
 import type { MediaRegistry } from "./media.ts";
@@ -37,7 +38,12 @@ export class BlockMapper {
   private diag: Diagnostics; private media: MediaRegistry; private cfg: Config;
   /** true : contenu stocké en base (images liées à la médiathèque) ; false : fichiers du thème. */
   library = true;
+  /** Un menu WordPress est relié au bouton de menu du site (voir burger.ts). */
+  burger = false;
   private inNav = false;
+  private inFooter = false;
+  /** Le bouton de menu sert au menu principal ; les liens d'un pied de page restent visibles. */
+  private get overlay() { return this.inFooter ? "never" : this.cfg.mobileMenu; }
   slot = "";
   constructor(cfg: Config, diag: Diagnostics, media: MediaRegistry, classes: ClassMap) { this.cfg = cfg; this.diag = diag; this.media = media; this.classes = classes; }
 
@@ -110,7 +116,7 @@ export class BlockMapper {
       return block("preformatted", { className }, `<pre${id} class="${escAttr(cls("wp-block-preformatted", className))}">${this.inline(children, true)}</pre>`);
     }
     if (tag === "form" && hasChannel(Object.keys(e.attrs))) return block("html", {}, this.html(e)); // signalé par forms.ts
-    if (RAW.has(tag)) return this.raw(e, tag === "form" ? "Formulaire sans envoi (voir « Formulaires » dans le Standard)" : `<${tag}>`);
+    if (RAW.has(tag)) return this.raw(e, tag === "canvas" ? "<canvas> vide, car son dessin vient de JavaScript non exporté (utiliser une image, un SVG ou une animation CSS)" : tag === "form" ? "Formulaire sans envoi (voir « Formulaires » dans le Standard)" : `<${tag}>`);
 
     const nav = tag === "nav" || this.inNav ? this.navItems(e) : undefined;
     if (nav) return this.navigation(e, nav);
@@ -153,9 +159,11 @@ export class BlockMapper {
   private group(e: IRElement, tag: string): string {
     let out = tag;
     const was = this.inNav;
+    const footer = this.inFooter;
     if (tag === "nav") this.inNav = true;
+    if (tag === "footer") this.inFooter = true;
     const inner = this.map(e.children);
-    this.inNav = was;
+    this.inNav = was; this.inFooter = footer;
     let extra = "";
     if ((tag === "nav" && inner.includes("<!-- wp:navigation ")) || tag === "button") out = "div";
     if (out !== e.tag) { extra = `f2wp-t t-${e.tag}`; this.classes.retag(e.tag); }
@@ -167,7 +175,12 @@ export class BlockMapper {
 
   private href(h: string | undefined): string {
     if (!h) return "";
-    if (h.startsWith(ASSET)) return this.media.token(h.slice(ASSET.length));
+    if (h.startsWith(ASSET)) {
+      const file = h.slice(ASSET.length);
+      // Le contenu d'une page pointe vers la médiathèque : le fichier doit y être copié.
+      if (this.library) this.media.add(file).inLibrary = true;
+      return this.media.token(file);
+    }
     if (h.startsWith("/") && !h.startsWith("//")) {
       const [, p, rest] = h.match(/^([^?#]*)(.*)$/)!;
       return `%F2WP_URL:${p === "/" ? "/" : p!.replace(/\/?$/, "/")}%${rest}`;
@@ -317,12 +330,14 @@ export class BlockMapper {
     let className: string | undefined;
     const own = this.attrsOf(e);
     // « hidden md:flex » cachait le menu au profit d'un burger en JavaScript : WordPress fournit le sien.
-    if (this.cfg.mobileMenu === "mobile") for (const x of [own, nav.ul?.attrs]) if (x?.class) x.class = x.class.split(/\s+/).filter(c => c !== "hidden").join(" ");
+    const burger = own.class?.split(" ").includes(BURGER_NAV) && this.overlay === "mobile";
+    if (burger) this.burger = true;
+    else if (this.overlay === "mobile") for (const x of [own, nav.ul?.attrs]) if (x?.class) x.class = x.class.split(/\s+/).filter(c => c !== "hidden").join(" ");
     if (nav.ul) {
       const u = this.attrsOf(nav.ul);
       this.classes.alias(u.class, "menu");
       const marks = u.class?.split(" ").map(c => "a-" + c).join(" ");
-      if (e === nav.ul) className = cls(marks, "f2wp-nav f2wp-c");
+      if (e === nav.ul) className = cls(marks, burger ? BURGER_NAV : "", "f2wp-nav f2wp-c");
       else { this.classes.plain(own.class); className = cls(own.class, marks, "f2wp-nav"); }
     } else {
       this.classes.plain(own.class);
@@ -330,7 +345,7 @@ export class BlockMapper {
       if (e.tag !== "nav") this.classes.retag(e.tag);
     }
     const label = own["aria-label"];
-    return block("navigation", { overlayMenu: this.cfg.mobileMenu, className, ariaLabel: label }, links);
+    return block("navigation", { overlayMenu: this.overlay, className, ariaLabel: label }, links);
   }
 
   private raw(e: IRElement, what: string): string {

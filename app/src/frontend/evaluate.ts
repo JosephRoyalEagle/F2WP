@@ -4,6 +4,7 @@
  */
 import type * as t from "@babel/types";
 import { babelParse } from "@vue/compiler-sfc";
+import { Browser, browserGlobal } from "./browser.ts";
 
 export class NotStatic extends Error { at?: { file: string; line?: number } }
 
@@ -31,7 +32,9 @@ export class Closure {
   /** Propriétés posées sur la fonction (Card.Title = …). */
   readonly statics: Record<string, unknown> = {};
   readonly params: t.Node[]; readonly body: t.Node; readonly scope: Scope;
-  constructor(params: t.Node[], body: t.Node, scope: Scope) { this.params = params; this.body = body; this.scope = scope; }
+  /** Asynchrone : peut être transmise (gestionnaire de clic), mais pas appelée pendant le rendu. */
+  readonly later: boolean;
+  constructor(params: t.Node[], body: t.Node, scope: Scope, later = false) { this.params = params; this.body = body; this.scope = scope; this.later = later; }
 }
 export function hasClosure(v: unknown): boolean {
   return v instanceof Closure || v instanceof Native || (!!v && typeof v === "object" && Object.values(v).some(hasClosure));
@@ -50,6 +53,8 @@ export class Scope {
   set(k: string, v: unknown) { this.vars.set(k, v); }
   /** Affecte la variable là où elle est déclarée. */
   assign(k: string, v: unknown): void { if (this.vars.has(k)) this.vars.set(k, v); else if (this.parent) this.parent.assign(k, v); else throw new NotStatic(`« ${k} » n'est pas déclarée`); }
+  /** Copie pour un tour de boucle : une fonction créée dans la boucle garde ses propres valeurs. */
+  fork(): Scope { const s = new Scope(this.parent, {}, this.host); for (const [k, v] of this.vars) s.vars.set(k, v); return s; }
   has(k: string): boolean { return this.vars.has(k) || !!this.parent?.has(k); }
   get(k: string): unknown {
     if (this.vars.has(k)) {
@@ -63,18 +68,61 @@ export class Scope {
   }
 }
 
-const GLOBALS = new Set(["Math", "Object", "String", "Number", "Boolean", "Array", "JSON"]);
+const GLOBALS = new Set(["Math", "Object", "String", "Number", "Boolean", "Array", "JSON", "encodeURIComponent", "encodeURI", "decodeURIComponent", "parseInt", "parseFloat", "isNaN"]);
+/** Sans effet sur le premier affichage : leurs arguments ne sont même pas lus. */
+const LATER = new Set(["setTimeout", "clearTimeout", "setInterval", "clearInterval", "requestAnimationFrame", "cancelAnimationFrame", "queueMicrotask"]);
+const VUE_LATER = new Set(["onBeforeMount", "onMounted", "onBeforeUpdate", "onUpdated", "onBeforeUnmount", "onUnmounted", "onActivated", "onDeactivated", "onErrorCaptured", "watch", "watchEffect", "watchPostEffect", "watchSyncEffect", "nextTick", "defineEmits", "defineExpose", "defineOptions"]);
 const WRAPPERS = new Set(["ref", "shallowRef", "reactive", "shallowReactive", "readonly", "computed", "markRaw", "toRef", "unref"]);
-const ARRAY = new Set(["map", "filter", "find", "some", "every", "slice", "concat", "join", "includes", "indexOf", "flat", "flatMap", "at", "toReversed", "toSorted", "reduce", "findIndex", "sort", "reverse", "fill"]);
-const STRING = new Set(["toUpperCase", "toLowerCase", "trim", "slice", "substring", "split", "includes", "startsWith", "endsWith", "padStart", "padEnd", "repeat", "charAt", "indexOf", "at", "concat", "replaceAll"]);
+const ARRAY = new Set(["map", "filter", "find", "some", "every", "slice", "concat", "join", "includes", "indexOf", "flat", "flatMap", "at", "toReversed", "toSorted", "reduce", "findIndex", "sort", "reverse", "fill", "forEach", "lastIndexOf", "push", "pop", "shift", "unshift", "splice"]);
+/** Méthodes qui appellent leur argument ; les autres le rangent ou le comparent tel quel. */
+const CALLBACK = new Set(["map", "filter", "find", "some", "every", "flatMap", "toSorted", "reduce", "findIndex", "sort", "forEach"]);
+const STRING = new Set(["toUpperCase", "toLowerCase", "trim", "slice", "substring", "split", "includes", "startsWith", "endsWith", "padStart", "padEnd", "repeat", "charAt", "indexOf", "at", "concat", "replaceAll", "trimStart", "trimEnd", "lastIndexOf", "charCodeAt", "normalize", "localeCompare"]);
+const WITH_REGEXP = new Set(["replace", "replaceAll", "split", "match", "matchAll", "search"]);
 const NUMBER = new Set(["toFixed", "toString", "toLocaleString"]);
 const STATICS: Record<string, Set<string>> = {
-  Math: new Set(["round", "floor", "ceil", "min", "max", "abs"]),
+  Math: new Set(["round", "floor", "ceil", "min", "max", "abs", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "sqrt", "cbrt", "pow", "hypot", "exp", "log", "log2", "log10", "trunc", "sign"]),
   Object: new Set(["keys", "values", "entries", "fromEntries"]),
   Array: new Set(["isArray", "from"]),
+  JSON: new Set(["parse", "stringify"]),
 };
+const DATE = new Set(["getFullYear", "getMonth", "getDate", "getDay", "getHours", "getMinutes", "getTime", "toISOString", "toLocaleDateString", "toLocaleTimeString", "toLocaleString"]);
+/** Dates du jour : seule l'année est reprise, le reste serait figé au moment de l'export. */
+const today = new WeakSet<object>();
+const notToday = (v: unknown) => { if (v === undefined || today.has(v as object)) throw new NotStatic("la date du jour serait figée au moment de l'export (seule l'année est reprise)"); };
+const CONSTANTS: Record<string, number> = { PI: Math.PI, E: Math.E, SQRT2: Math.SQRT2 };
+/** Valeurs de Vite dans un site construit ; les variables VITE_* du projet ne sont pas lues. */
+const ENV = { BASE_URL: "/", MODE: "production", PROD: true, DEV: false, SSR: false };
 let steps = 0;
-const MAX_STEPS = 500_000;
+const MAX_STEPS = 5_000_000, MAX_TEXT = 5_000_000, MAX_ITEMS = 200_000;
+
+/** Arrête une valeur qui doublerait à chaque tour de boucle. */
+function sized<T>(v: T): T {
+  if (typeof v === "string" ? v.length > MAX_TEXT : Array.isArray(v) && v.length > MAX_ITEMS) throw new NotStatic("valeur trop longue pour être calculée à la compilation");
+  return v;
+}
+
+/** Éléments parcourus par « ... », for…of et Array.from. */
+function items(v: unknown): unknown[] {
+  if (Array.isArray(v)) return v;
+  if (typeof v === "string" || v instanceof Set || v instanceof Map) return [...v];
+  throw new NotStatic("parcours d'une valeur non analysable");
+}
+
+/** Une répétition dans une répétition, comme (a+)+, peut bloquer la recherche : refusée. */
+function regexp(source: string, flags: string): RegExp {
+  const text = source.replace(/\\./g, "x").replace(/\[[^\]]*\]/g, "x"), open: boolean[] = [];
+  let inner = false;
+  for (let i = 0; i < text.length; i++) {
+    const repeats = (j: number) => /^([*+]|\{\d*,\d*\})/.test(text.slice(j, j + 12));
+    if (text[i] === "(") { open.push(inner); inner = false; }
+    else if (text[i] === ")") {
+      const again = repeats(i + 1);
+      if (again && inner) throw new NotStatic("expression régulière trop complexe");
+      inner = !!open.pop() || inner || again;
+    } else if (repeats(i) || (text[i] === "|" && open.length)) inner = true;
+  }
+  return new RegExp(source, flags);
+}
 
 export const resetBudget = () => { steps = 0; };
 
@@ -116,6 +164,8 @@ export function member(o: unknown, k: string): unknown {
   if ((typeof o === "string" || Array.isArray(o)) && k === "length") return o.length;
   if ((o instanceof Closure || o instanceof Native) && Object.hasOwn(o.statics, k)) return o.statics[k];
   if (o instanceof Closure || o instanceof Native || isBuiltin(o)) throw new NotStatic(`accès à « ${k} » non pris en charge`);
+  if (o instanceof Browser) return o.read(k);
+  if ((o instanceof Set || o instanceof Map) && k === "size") return o.size;
   // Propriétés propres uniquement : ni prototype, ni constructeur.
   return Object.hasOwn(Object(o), k) ? (o as Record<string, unknown>)[k] : undefined;
 }
@@ -124,29 +174,36 @@ const callable = (v: unknown) => v instanceof Closure || v instanceof Native || 
 
 export function invoke(f: unknown, args: unknown[]): unknown {
   if (f instanceof Closure) {
+    if (f.later) throw new NotStatic("fonction asynchrone");
     const s = new Scope(f.scope);
     f.params.forEach((p, i) => p.type === "RestElement" ? bind(p.argument, args.slice(i), s) : bind(p, args[i], s));
     if (f.body.type !== "BlockStatement") return evaluate(f.body, s);
-    return run(f.body.body, s)?.value;
+    const end = run(f.body.body, s);
+    return end && "value" in end ? end.value : undefined;
   }
   if (f instanceof Native) return f.run(...args);
   if (isBuiltin(f)) {
     if (f.builtin === "String") return String(args[0] ?? "");
     if (f.builtin === "Number") return Number(args[0]);
     if (f.builtin === "Boolean") return Boolean(args[0]);
+    if (f.builtin === "parseInt") return parseInt(String(args[0]), args[1] as number | undefined);
+    if (f.builtin === "parseFloat") return parseFloat(String(args[0]));
+    if (f.builtin === "isNaN") return isNaN(args[0] as number);
+    if (/^(en|de)codeURI(Component)?$/.test(f.builtin)) try { return { encodeURIComponent, encodeURI, decodeURIComponent }[f.builtin as "encodeURI"](String(args[0])); } catch { throw new NotStatic("adresse mal encodée"); }
     if (f.builtin === "Array" && args.length === 1 && Number(args[0]) <= 10_000) return Array.from({ length: Number(args[0]) });
   }
   throw new NotStatic("appel de fonction non analysable");
 }
 
 function call(n: t.CallExpression | t.OptionalCallExpression, s: Scope): unknown {
-  const args = () => n.arguments.flatMap(a => a.type === "SpreadElement" ? evaluate(a.argument, s) as unknown[] : [evaluate(a, s)]);
+  const args = () => n.arguments.flatMap(a => a.type === "SpreadElement" ? items(evaluate(a.argument, s)) : [evaluate(a, s)]);
   const c = n.callee;
   if (c.type === "Identifier") {
     if (!s.host && WRAPPERS.has(c.name) && !s.has(c.name)) {
       const v = args()[0];
       return c.name === "computed" && v instanceof Closure ? invoke(v, []) : v;
     }
+    if (!s.has(c.name) && (LATER.has(c.name) || (!s.host && VUE_LATER.has(c.name)))) return undefined;
     const f = evaluate(c, s);
     if (f == null && n.type === "OptionalCallExpression" && n.optional) return undefined;
     return invoke(f, args());
@@ -158,25 +215,38 @@ function call(n: t.CallExpression | t.OptionalCallExpression, s: Scope): unknown
   }
   if (c.type === "MemberExpression" || c.type === "OptionalMemberExpression") {
     const k = key(c, s);
-    if (c.object.type === "NewExpression" && c.object.callee.type === "Identifier" && c.object.callee.name === "Date"
-      && !c.object.arguments.length && k === "getFullYear") return new Date().getFullYear();
+    if (c.object.type === "Identifier" && c.object.name === "console" && !s.has("console")) return undefined;
     const o = evaluate(c.object, s);
     if (o == null && c.type === "OptionalMemberExpression") return undefined;
     if (o instanceof Loaded && k === "then") return invoke(args()[0], [o.exports]);
-    const a = args().map(v => callable(v) ? (...x: unknown[]) => invoke(v, x) : v);
+    const raw = args(), a = raw.map(v => callable(v) ? (...x: unknown[]) => invoke(v, x) : v);
     const target = o as Record<string, (...x: unknown[]) => unknown>;
+    if (isBuiltin(o) && o.builtin === "Array" && k === "from" && (a[0] instanceof Set || a[0] instanceof Map)) a[0] = items(a[0]);
+    if (isBuiltin(o) && o.builtin === "JSON" && raw.some(hasClosure)) throw new NotStatic("fonction dans JSON.stringify");
     if (isBuiltin(o) && o.builtin === "Array" && k === "from" && !(Array.isArray(a[0]) || typeof a[0] === "string" || Number((a[0] as { length?: number })?.length) <= 10_000)) throw new NotStatic("Array.from trop long ou non analysable");
     if (isBuiltin(o) && STATICS[o.builtin]?.has(k)) return (globalThis as never as Record<string, typeof target>)[o.builtin]![k]!(...a);
+    if (o instanceof Date && DATE.has(k)) { if (k !== "getFullYear") notToday(o); return target[k]!(...a); }
+    if ((o instanceof Intl.NumberFormat || o instanceof Intl.DateTimeFormat) && k === "format") { if (o instanceof Intl.DateTimeFormat) notToday(a[0]); return o.format(a[0] as never); }
+    if (o instanceof Set && (k === "has" || k === "add")) return o[k](raw[0]);
+    if (o instanceof Map && (k === "has" || k === "get")) return o[k](raw[0]);
+    if (o instanceof Map && k === "set") return o.set(raw[0], raw[1]);
+    if ((o instanceof Set || o instanceof Map) && (k === "keys" || k === "values" || k === "entries")) return [...o[k]()];
     if (Array.isArray(o) && (k === "keys" || k === "entries")) return k === "keys" ? o.map((_, i) => i) : o.map((v, i) => [i, v]);
-    if (Array.isArray(o) && ARRAY.has(k)) return target[k]!(...a);
+    if (Array.isArray(o) && ARRAY.has(k)) { const v = target[k]!(...(CALLBACK.has(k) ? a : raw)); sized(o); return sized(v); }
+    if (o instanceof RegExp && (k === "test" || k === "exec")) { const v = String(a[0]); if (v.length > 20_000) throw new NotStatic("texte trop long pour une expression régulière"); return o[k](v); }
+    if (typeof o === "string" && WITH_REGEXP.has(k) && a[0] instanceof RegExp) {
+      if (o.length > 20_000) throw new NotStatic("texte trop long pour une expression régulière");
+      const v = target[k]!(...a);
+      return sized(k === "matchAll" ? [...v as Iterable<unknown>] : v);
+    }
     if (typeof o === "string" && STRING.has(k)) {
       if ((k === "repeat" || k.startsWith("pad")) && Number(a[0]) > 10_000) throw new NotStatic("chaîne trop longue");
-      return target[k]!(...a);
+      return sized(target[k]!(...a));
     }
     if (typeof o === "string" && k === "replace" && a.every(x => typeof x === "string")) return target[k]!(...a);
     if (typeof o === "number" && NUMBER.has(k)) return target[k]!(...a);
-    const own = member(o, k);
-    if (own instanceof Closure || own instanceof Native) return invoke(own, args());
+    const own = o instanceof Browser ? o.read(k) : member(o, k);
+    if (own instanceof Closure || own instanceof Native) return invoke(own, raw);
     throw new NotStatic(`méthode « ${k} » non prise en charge`);
   }
   throw new NotStatic("appel non pris en charge");
@@ -193,22 +263,36 @@ export function evaluate(n: t.Node | null | undefined, s: Scope): unknown {
   switch (n.type) {
     case "StringLiteral": case "NumericLiteral": case "BooleanLiteral": return n.value;
     case "NullLiteral": return null;
+    case "RegExpLiteral": return regexp(n.pattern, n.flags);
+    case "MetaProperty": return { env: ENV };
+    case "AssignmentExpression": {
+      const old = () => evaluate(n.left, s);
+      if (n.operator === "=") return assign(n.left, evaluate(n.right, s), s);
+      if (/^(\|\||&&|\?\?)=$/.test(n.operator)) { const v = old(); return (n.operator === "||=" ? v : n.operator === "&&=" ? !v : v !== null && v !== undefined) ? v : assign(n.left, evaluate(n.right, s), s); }
+      return assign(n.left, compute(n.operator.slice(0, -1), old(), evaluate(n.right, s)), s);
+    }
+    case "UpdateExpression": {
+      const v = Number(evaluate(n.argument, s)), next = v + (n.operator === "++" ? 1 : -1);
+      assign(n.argument, next, s);
+      return n.prefix ? next : v;
+    }
     case "TemplateLiteral": return n.quasis.map((q, i) => (q.value.cooked ?? "") + (i < n.expressions.length ? String(evaluate(n.expressions[i], s)) : "")).join("");
     case "Identifier":
       if (n.name === "undefined") return undefined;
       if (!s.has(n.name) && GLOBALS.has(n.name)) return { builtin: n.name };
       if (s.host?.resolve && !s.has(n.name)) { const v = s.host.resolve(n.name, s); if (v !== undefined) return v; }
+      if (!s.has(n.name)) { const v = browserGlobal(n.name); if (v !== undefined) return v; }
       return s.get(n.name);
     case "TSAsExpression": case "TSSatisfiesExpression": case "TSNonNullExpression": case "ParenthesizedExpression":
       return evaluate(n.expression, s);
     case "ArrayExpression":
-      return n.elements.flatMap(e => !e ? [undefined] : e.type === "SpreadElement" ? evaluate(e.argument, s) as unknown[] : [evaluate(e, s)]);
+      return sized(n.elements.flatMap(e => !e ? [undefined] : e.type === "SpreadElement" ? items(evaluate(e.argument, s)) : [evaluate(e, s)]));
     case "ObjectExpression": {
       const o: Record<string, unknown> = {};
       for (const p of n.properties) {
         if (p.type === "SpreadElement") { Object.assign(o, evaluate(p.argument, s)); continue; }
         const k = !p.computed && p.key.type === "Identifier" ? p.key.name : String(evaluate(p.key, s));
-        const v = p.type === "ObjectMethod" ? new Closure(p.params, p.body, s) : evaluate(p.value, s);
+        const v = p.type === "ObjectMethod" ? new Closure(p.params, p.body, s, p.async || p.generator) : evaluate(p.value, s);
         Object.defineProperty(o, k, { value: v, enumerable: true, writable: true, configurable: true });
       }
       return o;
@@ -219,6 +303,8 @@ export function evaluate(n: t.Node | null | undefined, s: Scope): unknown {
       const k = key(n, s);
       // ref().value : les refs sont représentées par leur valeur initiale.
       if (k === "value" && !s.host && !(o && typeof o === "object" && Object.hasOwn(o, "value"))) return o;
+      if (isBuiltin(o) && o.builtin === "Math" && Object.hasOwn(CONSTANTS, k)) return CONSTANTS[k];
+      if (o === ENV && !Object.hasOwn(ENV, k)) throw new NotStatic(`import.meta.env.${k} n'est pas lue : écrire la valeur dans un fichier de données`);
       return member(o, k);
     }
     case "ConditionalExpression": return evaluate(evaluate(n.test, s) ? n.consequent : n.alternate, s);
@@ -236,29 +322,55 @@ export function evaluate(n: t.Node | null | undefined, s: Scope): unknown {
       if (n.operator === "typeof") return callable(v) ? "function" : typeof v;
       break;
     }
-    case "BinaryExpression": {
-      const l = evaluate(n.left, s) as never, r = evaluate(n.right, s) as never;
-      switch (n.operator) {
-        case "+": return (l as number) + (r as number);
-        case "-": return l - r; case "*": return l * r; case "/": return l / r; case "%": return l % r;
-        case "===": return l === r; case "!==": return l !== r; case "==": return l == r; case "!=": return l != r;
-        case "<": return l < r; case ">": return l > r; case "<=": return l <= r; case ">=": return l >= r;
-      }
-      break;
-    }
+    case "BinaryExpression": return compute(n.operator, evaluate(n.left, s), evaluate(n.right, s));
     case "NewExpression": {
       // Classes fournies par F2WP (Spring, Tween…) ; aucune autre n'est instanciée.
       const f = n.callee.type === "Identifier" && s.has(n.callee.name) ? s.get(n.callee.name) : undefined;
       if (f instanceof Native) return f.run(...n.arguments.map(a => evaluate(a, s)));
+      const c = n.callee, intl = c.type === "MemberExpression" && c.object.type === "Identifier" && c.object.name === "Intl" && !s.has("Intl");
+      const name = intl ? `Intl.${key(c, s)}` : c.type === "Identifier" && !s.has(c.name) ? c.name : "";
+      if (!["Date", "Set", "Map", "Intl.NumberFormat", "Intl.DateTimeFormat"].includes(name)) break;
+      const args = n.arguments.map(a => evaluate(a, s)) as never[];
+      if (name === "Set") return new Set(args[0] == null ? [] : items(args[0]));
+      if (name === "Map") return new Map((args[0] == null ? [] : items(args[0])) as [unknown, unknown][]);
+      if (name === "Intl.NumberFormat") return new Intl.NumberFormat(...args);
+      if (name === "Intl.DateTimeFormat") return new Intl.DateTimeFormat(...args);
+      const date = new Date(...args as []);
+      if (!args.length || today.has(args[0]!)) today.add(date);
+      if (isNaN(date.getTime())) throw new NotStatic("date invalide");
+      return date;
       break;
     }
     case "ArrowFunctionExpression": case "FunctionExpression":
-      if (n.async || n.generator) throw new NotStatic("fonction asynchrone");
-      return new Closure(n.params, n.body, s);
+      return new Closure(n.params, n.body, s, !!(n.async || n.generator));
     case "CallExpression": case "OptionalCallExpression": return call(n, s);
     case "JSXElement": case "JSXFragment": if (s.host?.jsx) return s.host.jsx(n, s);
   }
   throw new NotStatic(`syntaxe ${n.type} non prise en charge`);
+}
+
+function compute(operator: string, a: unknown, b: unknown): unknown {
+  const l = a as never, r = b as never;
+  if (!/^[!=]=/.test(operator)) for (const v of [a, b]) if (v instanceof Date) notToday(v);
+  switch (operator) {
+    case "+": return sized((l as number) + (r as number));
+    case "-": return l - r; case "*": return l * r; case "/": return l / r; case "%": return l % r; case "**": return l ** r;
+    case "===": return l === r; case "!==": return l !== r; case "==": return l == r; case "!=": return l != r;
+    case "<": return l < r; case ">": return l > r; case "<=": return l <= r; case ">=": return l >= r;
+  }
+  throw new NotStatic(`opérateur « ${operator} » non pris en charge`);
+}
+
+function assign(to: t.Node, v: unknown, s: Scope): unknown {
+  if (to.type === "Identifier") s.assign(to.name, v);
+  else if (to.type === "MemberExpression") {
+    const o = evaluate(to.object, s), k = key(to, s);
+    if (o instanceof Browser) throw new NotStatic(`« ${o.name}.${k} » ne peut pas être modifiée à la compilation`);
+    if (!o || typeof o !== "object" || o instanceof Closure || o instanceof Native || o instanceof RegExp || o === ENV || isBuiltin(o)) throw new NotStatic(`« ${k} » ne peut pas être modifiée à la compilation`);
+    if (Array.isArray(o) && !(Number(k) < MAX_ITEMS)) throw new NotStatic(`indice « ${k} » non pris en charge`);
+    Object.defineProperty(o, k, { value: v, enumerable: true, writable: true, configurable: true });
+  } else throw new NotStatic("affectation non prise en charge");
+  return v;
 }
 
 /** Les fonctions sont utilisables avant leur déclaration. */
@@ -267,7 +379,7 @@ export function hoist(body: t.Statement[], scope: Scope): void {
     const d = st.type === "ExportNamedDeclaration" || st.type === "ExportDefaultDeclaration" ? st.declaration : st;
     if (d?.type === "ClassDeclaration" && d.id) scope.set(d.id.name, new NotStatic(`« ${d.id.name} » est une classe : écrire une fonction`));
     if (d?.type !== "FunctionDeclaration" || !d.id) continue;
-    scope.set(d.id.name, d.async || d.generator ? new NotStatic("fonction asynchrone") : new Closure(d.params, d.body, scope));
+    scope.set(d.id.name, new Closure(d.params, d.body, scope, !!(d.async || d.generator)));
   }
 }
 
@@ -277,8 +389,16 @@ export function setStatic(n: t.Expression, scope: Scope): void {
   try { const o = scope.get(n.left.object.name); if (o instanceof Closure) o.statics[n.left.property.name] = evaluate(n.right, scope); } catch { /* signalé si utilisé */ }
 }
 
-/** Interprète un corps de fonction. Renvoie { value } si un return est atteint. */
-function run(body: t.Statement[], s: Scope): { value: unknown } | undefined {
+type End = { value: unknown } | { jump: "break" | "continue" };
+/** Un tour de boucle. Renvoie "stop" après un break, ou la fin de la fonction. */
+function turn(body: t.Statement, s: Scope): "stop" | { value: unknown } | undefined {
+  if (++steps > MAX_STEPS) throw new NotStatic("calcul trop long pour être évalué à la compilation");
+  const r = run([body], new Scope(s));
+  return !r ? undefined : "value" in r ? r : r.jump === "break" ? "stop" : undefined;
+}
+
+/** Interprète un corps de fonction. Renvoie { value } si un return est atteint, { jump } pour break et continue. */
+function run(body: t.Statement[], s: Scope): End | undefined {
   hoist(body, s);
   for (const st of body) try {
     switch (st.type) {
@@ -297,22 +417,64 @@ function run(body: t.Statement[], s: Scope): { value: unknown } | undefined {
         let i = st.cases.findIndex(c => c.test && evaluate(c.test, s) === v);
         if (i < 0) i = st.cases.findIndex(c => !c.test);
         for (const c of i < 0 ? [] : st.cases.slice(i)) {
-          const stop = c.consequent.findIndex(x => x.type === "BreakStatement");
-          const r = run(stop < 0 ? c.consequent : c.consequent.slice(0, stop), inner);
+          const r = run(c.consequent, inner);
+          if (r && "jump" in r && r.jump === "break") break;
           if (r) return r;
-          if (stop >= 0) break;
         }
         break;
       }
-      case "ExpressionStatement": {
-        const e = st.expression;
-        if (e.type === "AssignmentExpression" && e.left.type === "Identifier" && ["=", "+="].includes(e.operator)) {
-          const v = evaluate(e.right, s);
-          s.assign(e.left.name, e.operator === "=" ? v : (s.get(e.left.name) as string) + (v as string));
-          break;
+      case "BreakStatement": case "ContinueStatement":
+        if (st.label) throw new NotStatic("étiquette de boucle non prise en charge");
+        return { jump: st.type === "BreakStatement" ? "break" : "continue" };
+      case "ForStatement": {
+        let loop = new Scope(s);
+        if (st.init?.type === "VariableDeclaration") { const d = st.init; for (const v of d.declarations) bind(v.id, evaluate(v.init, loop), loop); }
+        else if (st.init) evaluate(st.init, loop);
+        for (; !st.test || evaluate(st.test, loop);) {
+          const r = turn(st.body, loop);
+          if (r === "stop") break;
+          if (r) return r;
+          loop = loop.fork();
+          if (st.update) evaluate(st.update, loop);
         }
-        if (s.host?.skips(e)) break;
-        throw new NotStatic("instruction à effet de bord dans une fonction");
+        break;
+      }
+      case "ForOfStatement": case "ForInStatement": {
+        const of = evaluate(st.right, s), list = st.type === "ForInStatement" ? Object.keys((of ?? {}) as object) : items(of);
+        if (st.type === "ForOfStatement" && st.await) throw new NotStatic("boucle sur une valeur non analysable");
+        for (const v of list) {
+          const loop = new Scope(s);
+          if (st.left.type === "VariableDeclaration") bind(st.left.declarations[0]!.id, v, loop); else assign(st.left, v, loop);
+          const r = turn(st.body, loop);
+          if (r === "stop") break;
+          if (r) return r;
+        }
+        break;
+      }
+      case "WhileStatement": case "DoWhileStatement":
+        for (let first = st.type === "DoWhileStatement"; first || evaluate(st.test, s); first = false) {
+          const r = turn(st.body, s);
+          if (r === "stop") break;
+          if (r) return r;
+        }
+        break;
+      case "TryStatement": {
+        let end: End | undefined;
+        try { end = run([st.block], s); }
+        catch (e) {
+          // Une limite de F2WP n'est pas une erreur du projet : elle reste signalée.
+          if (e instanceof NotStatic || e instanceof RangeError || !st.handler) throw e;
+          const inner = new Scope(s);
+          if (st.handler.param) bind(st.handler.param, { name: (e as Error).name, message: (e as Error).message }, inner);
+          end = run([st.handler.body], inner);
+        }
+        const last = st.finalizer && run([st.finalizer], s);
+        if (last ?? end) return last ?? end;
+        break;
+      }
+      case "ExpressionStatement": {
+        if (!s.host?.skips(st.expression)) evaluate(st.expression, s);
+        break;
       }
       default: throw new NotStatic(`instruction ${st.type} dans une fonction`);
     }

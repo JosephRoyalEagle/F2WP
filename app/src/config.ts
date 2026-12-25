@@ -46,8 +46,8 @@ export function loadConfig(root: string, diag: Diagnostics): Config | undefined 
   if (c.framework !== "vue") {
     const extra = ["app", "router", "pages"].find(k => k in raw);
     if (extra) return fail(`Le champ « ${extra} » ne concerne que Vue : avec React et Svelte, les pages sont trouvées automatiquement.`);
-    if (!("entry" in raw)) { const list = c.framework === "react" ? REACT_ENTRIES : ["src/main.ts", "src/main.js"]; c.entry = list.find(f => fs.existsSync(path.join(root, f))) ?? list[0]!; }
   }
+  if (!("entry" in raw)) { const list = c.framework === "react" ? REACT_ENTRIES : ["src/main.ts", "src/main.js"]; c.entry = list.find(f => fs.existsSync(path.join(root, f))) ?? list[0]!; }
   for (const k of allowed) {
     const v = (c as unknown as Record<string, unknown>)[k];
     if (v !== undefined && typeof v !== "string") return fail(`Le champ « ${k} » doit être une chaîne.`);

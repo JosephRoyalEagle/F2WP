@@ -28,6 +28,7 @@ export async function finishSite(d: Draft): Promise<IRSite> {
   // « Services | Atelier Lumen » : WordPress ajoute déjà le nom du site.
   for (const p of pages) { const [head, tail] = p.title.split(/\s+[|·–—-]\s+(?=[^|·–—]*$)/); if (tail === d.name && head) p.title = head; }
   const known = new Set(pages.map(p => p.path));
+  for (const p of pages) if (/\/\d+$/.test(p.path)) diag.add("error", "PAGE_NUMBER", `Adresse terminée par un nombre : ${p.path}. WordPress y voit un numéro de page.`, undefined, "Utiliser un mot, par exemple /produits/table-chene.");
   const links = (nodes: IRNode[]): void => nodes.forEach(n => {
     if (n.type === "part") return links(n.children);
     if (!isElement(n)) return;
@@ -46,8 +47,12 @@ export async function finishSite(d: Draft): Promise<IRSite> {
     links(n.children);
   });
   links(shell); pages.forEach(p => links(p.nodes));
+  anchors(shell, pages, diag);
 
   const html = fs.existsSync(index) ? fs.readFileSync(index, "utf8") : "";
+  const extra = html.replace(/<!--[\s\S]*?-->/g, "").replace(/<(script|noscript)\b[\s\S]*?<\/\1>/gi, "");
+  const inBody = (extra.match(/<body[^>]*>([\s\S]*?)<\/body>/i)?.[1] ?? "").replace(/<div\b[^>]*>\s*(%sveltekit\.body%)?\s*<\/div>/gi, "").trim();
+  if (inBody || /<style\b/i.test(extra)) diag.add("warning", "INDEX_HTML", "Le contenu et les styles écrits directement dans la page hôte ne sont pas exportés (écran de chargement, par exemple).", { file: index, line: 1 }, "Les placer dans un composant et dans un fichier CSS du projet s'ils doivent apparaître dans WordPress.");
   const external = [...html.matchAll(/<link\b[^>]*>/gi)].map(m => m[0]).filter(l => /rel=["']?stylesheet/i.test(l))
     .map(l => l.match(/href=["']([^"']+)/i)?.[1]?.replaceAll("&amp;", "&") ?? "").filter(u => /^(https?:)?\/\//.test(u));
   if (/<script[^>]+tailwind/i.test(html)) diag.add("error", "CSS_CDN", "Tailwind est chargé par un script CDN.", { file: index }, "L'installer avec npm.");
@@ -69,6 +74,35 @@ export async function finishSite(d: Draft): Promise<IRSite> {
     irVersion: "1.0", framework: d.framework, lang: html.match(/<html[^>]*\blang=["']([\w-]+)/i)?.[1] ?? "fr",
     pages, shell, styles: d.styles.list, scopeClasses: d.scopeClasses ?? [], externalStyles: [...new Set([...external, ...d.styles.external])], publicDir: project.publicDir,
   };
+}
+
+/** Lien « #contact » sans élément correspondant : souvent un écran ouvert par du JavaScript, qui n'est pas exporté. */
+function anchors(shell: IRNode[], pages: IRPage[], diag: Diagnostics): void {
+  const ids = (nodes: IRNode[], out = new Set<string>()): Set<string> => {
+    for (const n of nodes) {
+      if (n.type === "raw") for (const m of n.html.matchAll(/\b(?:id|name)=["']?([^"'\s>]+)/g)) out.add(m[1]!);
+      if (isElement(n)) { if (n.attrs.id) out.add(n.attrs.id); if (n.attrs.name) out.add(n.attrs.name); }
+      if ("children" in n) ids(n.children, out);
+    }
+    return out;
+  };
+  const common = ids(shell), own = new Map(pages.map(p => [p.path, ids(p.nodes)])), seen = new Set<string>();
+  const check = (nodes: IRNode[], here?: string): void => nodes.forEach(n => {
+    if (!("children" in n)) return;
+    const [, to, raw] = (isElement(n) && n.tag === "a" && n.attrs.href?.match(/^(\/[^?#]*)?#([^/!].*)$/)) || [];
+    if (raw) {
+      let id = raw;
+      try { id = decodeURIComponent(raw); } catch { /* gardé tel quel */ }
+      const target = to?.replace(/(.)\/$/, "$1") ?? here;
+      const places = target === undefined ? [...own.values()] : own.has(target) ? [own.get(target)!] : undefined;
+      if (places && id.toLowerCase() !== "top" && !common.has(id) && !places.some(p => p.has(id)) && !seen.has(`${target} ${id}`)) {
+        seen.add(`${target} ${id}`);
+        diag.add("warning", "BROKEN_ANCHOR", `Lien sans effet dans WordPress : aucun élément n'a l'identifiant « ${id} ».`, isElement(n) ? n.loc : undefined, "Un écran ouvert par du JavaScript n'est pas exporté : en faire une vraie page (par exemple /mentions-legales).");
+      }
+    }
+    check(n.children, here);
+  });
+  check(shell); pages.forEach(p => check(p.nodes, p.path));
 }
 
 /**

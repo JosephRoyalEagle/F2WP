@@ -4,6 +4,7 @@ import type * as t from "@babel/types";
 import { babelParse } from "@vue/compiler-sfc";
 import { ASSET } from "../ir.ts";
 import { declare, evaluate, hoist, NotStatic, Scope, setStatic, type Host } from "./evaluate.ts";
+import { shared } from "./browser.ts";
 
 /** Référence vers un composant .vue ou .svelte importé. */
 export class ComponentRef { readonly file: string; constructor(file: string) { this.file = file; } }
@@ -119,9 +120,9 @@ export class Project {
   }
 
   /** Évalue les déclarations d'un module, sans l'exécuter. */
-  module(file: string): Module {
-    const known = this.modules.get(file);
-    if (known) return known;
+  module(file: string): Module { return this.modules.get(file) ?? shared(() => this.read(file)); }
+
+  private read(file: string): Module {
     const source = fs.readFileSync(file, "utf8");
     const scope = new Scope(undefined, {}, this.host?.(file, source));
     const out: Record<string, unknown> = {};

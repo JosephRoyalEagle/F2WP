@@ -75,7 +75,7 @@ Le framework est reconnu d'après `package.json`. Lancer ensuite `check` sur le 
 
 ## Ce qui n'est pas converti
 
-- Les données d'une API, les routes dynamiques (`/produit/:id`) et le code serveur.
+- Les données d'une API, les pages sans aucun lien d'une route à paramètre et le code serveur.
 - Les interactions JavaScript. Le site est exporté dans son état initial ; menus et accordéons ont un équivalent natif.
 - Next.js, Nuxt, Gatsby, Remix et Astro. SvelteKit est pris en charge, sauf ses routes serveur.
 - L'envoi des formulaires vers un serveur, à remplacer par une extension WordPress. Les [formulaires WhatsApp et e-mail](app/docs/STANDARD.md#formulaires) fonctionnent.

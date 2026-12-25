@@ -31,6 +31,11 @@ Projet Svelte ─► src/svelte ─┘                               └─► t
 
 18. **Les formulaires WhatsApp et e-mail sont déclarés, pas devinés.** Reconnaître l'envoi dans le code du projet demanderait de l'exécuter. Un attribut donne le destinataire ; `src/forms.ts` le vérifie sur l'IR et le thème fournit son propre script (`wordpress/form-script.ts`), ajouté seulement si un formulaire l'utilise.
 
+19. **Les pages d'une route à paramètre viennent des liens** (`src/frontend/dynamic.ts`), comme le ferait un moteur de recherche : aucune liste à déclarer, et une page inaccessible n'est pas exportée. Un parent sans page devient un brouillon, car WordPress construit l'adresse à partir des pages parentes.
+20. **`data-f2wp-reveal` devient une classe repère** : un bloc Gutenberg ne garde pas les attributs `data-`. `ClassMap` traite la classe posée par le script comme si elle était déjà présente.
+21. **L'état du navigateur est celui d'un nouveau visiteur** (`frontend/browser.ts`) : ce qui varie d'un visiteur à l'autre est refusé, pas deviné. Un `catch` du projet n'attrape pas une limite de F2WP, qui reste signalée.
+22. **Le bouton burger du site ouvre le menu WordPress** (`burger.ts`) : le CSS du site cache déjà son menu à la bonne largeur, un second bouton ferait doublon. Un menu que l'on ne sait pas convertir en entier est signalé, jamais converti en partie.
+
 ## Ajouter un framework
 
 Écrire un adaptateur qui renvoie un `IRSite` (HTML statique résolu, styles, pages), en réutilisant `src/frontend`. Étapes dans [AGENTS.md](../../AGENTS.md).

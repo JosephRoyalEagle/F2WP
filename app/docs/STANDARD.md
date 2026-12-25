@@ -7,6 +7,10 @@ Vérification : l'extension VS Code, ou `npm run f2wp -- check <projet>`. Une **
 
 F2WP lit le code sans l'exécuter. **Tout le contenu doit donc être connu à la conversion** : texte du composant, constantes, props, ou fichier de données local. Rien ne vient d'une API.
 
+Les calculs sur ces données sont acceptés : fonctions, boucles, `map`, `filter`, `replace` avec une expression régulière, `Math`, `encodeURIComponent`, `import.meta.env.BASE_URL`. Les dates (`new Date("2026-03-05")`), `Intl`, `Set`, `Map` et `try/catch` aussi.
+
+Ce qui vient du navigateur est lu comme chez un nouveau visiteur : `localStorage` vide, `prefers-reduced-motion` désactivé, `location.pathname` égal à l'adresse de la page (dans les pages seulement, ou partout si le site n'a qu'une page). Sont refusés, si l'affichage en dépend : `async`, les classes, la taille de l'écran, `document`, la date du jour (sauf l'année) et les variables `VITE_*`.
+
 ## Configuration
 
 `f2wp.config.json`, à la racine du projet :
@@ -20,7 +24,7 @@ Champs facultatifs :
 | Champ | Rôle |
 |---|---|
 | `framework` | `"vue"`, `"react"` ou `"svelte"` ; reconnu d'après `package.json` par défaut |
-| `entry` | fichier d'entrée (`src/main.ts` avec Vue et Svelte ; `src/main.tsx`, `src/main.jsx` ou `src/index.*` avec React) |
+| `entry` | fichier d'entrée (`src/main.ts` ou `src/main.js` avec Vue et Svelte ; `src/main.tsx`, `src/main.jsx` ou `src/index.*` avec React) |
 | `mobileMenu` | `"mobile"` : bouton de menu WordPress sous 600 px, par défaut ; `"never"` : menu toujours visible |
 | `app`, `router`, `pages` | Vue seulement : chemins de `App.vue`, du routeur et des pages |
 
@@ -45,11 +49,28 @@ mon-site/
 | Sujet | Règle |
 |---|---|
 | Données | constantes ou fichiers `.ts` / `.js` / `.json` locaux |
-| Pages | une route par page, dont `/`. Pas de route dynamique (`:id`) |
+| Pages | une route par page, dont `/`. Les [routes à paramètre](#routes-à-paramètre) sont acceptées si le site contient un lien vers chaque page |
 | Styles | CSS, Sass, Tailwind 3 ou 4, Bootstrap 5 ([détails](#sass-tailwind-et-bootstrap)). Ni Less, ni Stylus |
 | Images | importées depuis `src/assets`, ou placées dans `public` (`static` avec SvelteKit) |
 | Alias | `@/` et `~/` désignent `src/`. Avec Svelte : `$lib` et `#lib` |
 | Bibliothèques | aucun composant d'interface externe (Vuetify, MUI, React-Bootstrap, icônes en composants…) |
+
+## Routes à paramètre
+
+Une route comme `/services/:slug` (`/services/[slug]` avec SvelteKit) devient une page WordPress par service. **F2WP trouve ces pages en suivant les liens du site** : une page sans aucun lien n'est pas exportée.
+
+```jsx
+{services.map((s) => <Link key={s.slug} to={`/services/${s.slug}`}>{s.title}</Link>)}
+```
+
+| Sujet | Règle |
+|---|---|
+| Lire le paramètre | React : `useParams()`. Vue : `useRoute().params`, `$route.params` ou `props: true`. SvelteKit : `params` dans `load()`, ou `page.params` |
+| Adresses | lettres sans accent, chiffres et tirets. La dernière partie ne doit pas être un nombre : `/produits/table-chene`, pas `/produits/12` |
+| Titre de la page | `<title>` de la page (React, Svelte), sinon son `<h1>` |
+| Refusé | paramètre facultatif (`:slug?`), motif (`:id(\d+)`), `[...reste]` |
+
+Sans page `/services`, WordPress contient un brouillon « Services (dossier d'adresses, à garder) » : il porte le début des adresses et reste invisible des visiteurs.
 
 ## Vue
 
@@ -63,7 +84,7 @@ src/pages/  src/components/  src/data/  src/assets/  public/
 
 - Composants en `<script setup>`, avec `defineProps` typé dans le même fichier.
 - Tableau `routes` statique. Titre dans `meta.title`, description dans `meta.description`.
-- Une seule mise en page, `App.vue`.
+- Une seule mise en page, `App.vue`. Sans routeur ni `src/pages`, `App.vue` devient une page unique ; `<header>` et `<footer>` sont séparés du contenu.
 - `<style scoped>` accepté ; pas de `<style module>` ni de `v-bind()` dans le CSS.
 - `v-for`, `v-if`, `v-show`, slots, `:class`, `:style` et `computed` sont résolus à la conversion.
 
@@ -90,7 +111,7 @@ L'organisation des dossiers est libre : F2WP part du fichier d'entrée et suit l
 | Sujet | Accepté | Refusé |
 |---|---|---|
 | Composants | fonctions, `memo`, `forwardRef`, `lazy` | classes |
-| Routes | React Router 6.4 et 7 : `<Routes>`, `createBrowserRouter`, `useRoutes`, un seul groupe de routes | `loader`, `useParams`, `useSearchParams` |
+| Routes | React Router 6.4 et suivants : `<Routes>`, `createBrowserRouter`, `useRoutes`, un seul groupe de routes | `loader`, `useSearchParams` |
 | Titre de page | `handle.title` sur la route, ou `<title>` dans la page (de même pour la description) | `document.title` : ignoré |
 | Hooks | `useState`, `useReducer`, `useMemo`, `useRef`, `useContext`, `useId`, hooks du projet | données chargées dans `useEffect` |
 | Styles | CSS global, **CSS Modules**, attribut `style`, `clsx`, `classnames` | styled-components, Emotion, `tailwind-merge` |
@@ -115,7 +136,7 @@ src/lib/  static/
 
 | Sujet | Accepté | Refusé |
 |---|---|---|
-| Pages | un dossier par page, groupes `(nom)`, mises en page imbriquées | `[slug]`, `+page@.svelte`, `+server.ts` (ignoré) |
+| Pages | un dossier par page, groupes `(nom)`, `[slug]`, mises en page imbriquées | `[...reste]`, `[[option]]`, `+page@.svelte`, `+server.ts` (ignoré) |
 | Données | `load()` qui renvoie des données locales | `load()` avec `async` ou `fetch` |
 | Titre de page | `<title>` et `<meta name="description">` dans `<svelte:head>` | `document.title` : ignoré |
 | Composants | props, snippets, slots, stores, contextes, `<svelte:element>` | bibliothèques d'interface ou d'icônes |
@@ -167,7 +188,7 @@ La configuration Tailwind est lue sans être exécutée : elle doit exporter un 
 
 - Déclarer couleurs et polices en variables : `--color-accent`, `--font-title`. Le client pourra les changer dans WordPress.
 - Mettre `*, *::before, *::after { box-sizing: border-box; }` dans le CSS global.
-- **Ne pas coder de menu burger** : écrire un `<nav>` simple (ou une `navbar` Bootstrap).
+- **Menu sur téléphone** : un `<nav>` simple suffit (ou une `navbar` Bootstrap), WordPress ajoute son bouton. Si le site a déjà un bouton burger (classe `burger`, `menu-toggle`…, ou `aria-label` contenant « menu » avec `aria-expanded`), il est conservé et ouvre le menu WordPress, à condition que l'en-tête contienne un `<nav>` fait seulement de liens (sinon, avertissement `MENU_BUTTON`). Le panneau mobile du projet, lui, n'est pas exporté. Un `<nav>` placé dans `<footer>` reste toujours visible.
 - Accordéon ou FAQ : `<details>` et `<summary>`, ou l'`accordion` Bootstrap.
 - Icônes : `<img>` ou fond CSS plutôt que `<svg>` en ligne.
 - Espacer les éléments avec `gap` ou des marges : WordPress peut ajouter une espace entre deux images ou boutons en ligne.
@@ -206,6 +227,25 @@ Le code du projet (`onSubmit`, `v-model`, `bind:value`…) sert au site d'origin
 
 Si `<form>` est dans un composant, l'attribut doit arriver jusqu'à la balise `<form>`. Un formulaire sans destinataire garde son apparence mais n'envoie rien (avertissement) : le remplacer dans WordPress par une extension de formulaire.
 
+## Apparition au défilement
+
+Un bloc masqué par le CSS (`opacity: 0`) puis affiché par JavaScript resterait **invisible** dans WordPress (avertissement `HIDDEN_BY_CSS`). Indiquer la classe qui l'affiche : le thème la posera quand le bloc entre à l'écran.
+
+```css
+.reveal { opacity: 0; transition: opacity 0.8s; }
+.reveal.is-visible { opacity: 1; }
+```
+
+```jsx
+<section className={`reveal ${visible ? "is-visible" : ""}`} data-f2wp-reveal="is-visible">
+```
+
+Une directive Vue (`v-reveal`) ou une action Svelte (`use:reveal`) qui ajoute ces classes avec un `IntersectionObserver` est reconnue : rien à changer. Les autres directives sont ignorées. Un `<canvas>` reste vide : préférer une image, un SVG ou une animation CSS.
+
 ## Interactions
 
-`@click`, `onClick`, `onclick`, `v-model`, `bind:` et les changements d'état ne sont pas convertis. Le site est exporté **dans son état initial** : ce qui est masqué au chargement n'est pas exporté. Exception : les [formulaires](#formulaires) envoyés par WhatsApp ou par e-mail.
+`@click`, `onClick`, `onclick`, `v-model`, `bind:` et les changements d'état ne sont pas convertis. Le site est exporté **dans son état initial** : ce qui est masqué au chargement n'est pas exporté. Exceptions : les [formulaires](#formulaires) envoyés par WhatsApp ou par e-mail, et le bouton de menu.
+
+- **Mentions légales, confidentialité** : en faire de vraies pages, pas des écrans ouverts par `#mentions-legales`. Un lien vers un élément absent est signalé (`BROKEN_ANCHOR`).
+- **Bannière cookies, fenêtre ouverte au chargement** : non exportée (`DIALOG`), car rien ne la fermerait. Utiliser une extension WordPress de consentement.
+- **Écran de chargement** écrit dans `index.html` : non exporté (`INDEX_HTML`).

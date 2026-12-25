@@ -31,6 +31,9 @@ export function splitSingle(nodes: IRNode[]): { shell: IRNode[]; body: IRNode[] 
       return [[{ ...only, children: shell }], body];
     }
     let a = 0, b = all.length;
+    // Un lien d'évitement (« Aller au contenu ») peut précéder l'en-tête.
+    const start = all.findIndex(n => root(n) !== "a");
+    if (start > 0 && /^(header|nav)$/.test(root(all[start]))) a = start;
     while (a < b && /^(header|nav)$/.test(root(all[a]))) a++;
     while (b > a && root(all[b - 1]) === "footer") b--;
     return [[...all.slice(0, a), { type: "page-slot" }, ...all.slice(b)], all.slice(a, b)];

@@ -17,5 +17,10 @@ export class Diagnostics {
     this.seen.add(key);
     this.items.push({ code, severity, message, hint, file, line: at?.line });
   }
+  /** Retire un avertissement qu'une étape suivante a résolu. */
+  drop(code: string, at?: { file: string; line?: number }) {
+    const file = at && path.relative(this.root, at.file);
+    for (let i = this.items.length; i--;) { const d = this.items[i]!; if (d.code === code && d.file === file && d.line === at?.line) this.items.splice(i, 1); }
+  }
   count(s: Severity) { return this.items.filter(d => d.severity === s).length; }
 }

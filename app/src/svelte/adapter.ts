@@ -3,6 +3,8 @@ import path from "node:path";
 import { babelParse } from "@vue/compiler-sfc";
 import type { Config } from "../config.ts";
 import type { Diagnostics } from "../diagnostics.ts";
+import { singlePage } from "../frontend/browser.ts";
+import { crawl, heading, isDynamic, type Params, refuse, supported } from "../frontend/dynamic.ts";
 import { invoke, NotStatic, resetBudget } from "../frontend/evaluate.ts";
 import { Project } from "../frontend/modules.ts";
 import { ActiveMarks, flatParts, splitSingle, titleFrom } from "../frontend/shell.ts";
@@ -21,21 +23,24 @@ export async function analyzeSvelte(root: string, cfg: Config, diag: Diagnostics
   project.library = libraries(renderer);
   project.host = file => renderer.host(file);
   const routes = path.join(project.root, "src/routes"), kit = fs.existsSync(routes);
+
+  singlePage(!kit);
   if (kit) project.publicDir = path.join(project.root, "static");
 
   const links = new ActiveMarks("nav-active"), items = new ActiveMarks("nav-item-active");
   let shell: IRNode[] = [], pages: IRPage[] = [];
   const site = kit ? scan(routes, diag) : [];
   if (kit) {
-    const data = new Map(site.map(p => [p, loadData(p, project, diag)]));
+    const fixed = site.filter(p => !isDynamic(p.path));
+    const data = new Map(fixed.map(p => [p, loadData(p, project, diag)]));
     const first = site[0]?.layouts ?? [];
     let n = 0;
     while (n < first.length && site.every(p => p.layouts[n] === first[n])) n++;
     const common = first.slice(0, n);
     if (!n && site.some(p => p.layouts.length)) diag.add("warning", "LAYOUT", "Toutes les pages n'ont pas la même mise en page : l'en-tête et le pied de page sont recopiés dans chaque page.", { file: site.find(p => p.layouts.length)!.layouts[0]!, line: 1 }, "Placer l'en-tête et le pied de page dans src/routes/+layout.svelte.");
     const nest = (files: string[], d: unknown, end: () => IRNode[]): IRNode[] => files.length ? renderer.layout(files[0]!, d, () => nest(files.slice(1), d, end)) : end();
-    const frame = (p: string, d: unknown) => {
-      resetBudget(); renderer.visit(p, d); renderer.shell = true;
+    const frame = (p: string, d: unknown, params?: Params) => {
+      resetBudget(); renderer.visit(p, d, params); renderer.shell = true;
       try { return nest(common, d, () => [{ type: "page-slot" }]); } finally { renderer.shell = false; }
     };
     const home = site.find(p => p.path === "/");
@@ -43,15 +48,23 @@ export async function analyzeSvelte(root: string, cfg: Config, diag: Diagnostics
     if (site.length && !hasPageSlot(shell)) diag.add("error", "NO_ROUTER_VIEW", "La mise en page n'affiche pas les pages.", { file: common[0]!, line: 1 }, "Ajouter {@render children()} (ou <slot /> avec Svelte 4).");
     const base = renderer.head;
     // Le lien actif dépend de la page : on compare la mise en page de chaque page à celle, neutre, du site.
-    if (common.length) for (const p of site) compare(shell, frame(p.path, data.get(p)), p.path, links, items, () =>
+    const active = (at: string, d: unknown, params?: Params) => common.length && compare(shell, frame(at, d, params), at, links, items, () =>
       diag.add("warning", "LAYOUT_PATH", "La mise en page change selon la page affichée : seuls les liens actifs du menu sont conservés.", { file: common[0]!, line: 1 }, "Placer ce contenu dans les pages concernées."));
+    for (const p of fixed) active(p.path, data.get(p));
     if (JSON.stringify(shell).includes("\\u0000")) diag.add("error", "LAYOUT_PATH", "L'adresse de la page est affichée dans la mise en page.", { file: common[0]!, line: 1 }, "Placer ce contenu dans les pages.");
-    pages = site.map(p => {
-      const d = data.get(p);
-      resetBudget(); renderer.visit(p.path, d); renderer.head = { ...base };
+    const page = (p: Page, d: unknown, at = p.path, params?: Params): IRPage => {
+      resetBudget(); renderer.visit(at, d, params); renderer.head = { ...base };
       const nodes = nest(p.layouts.slice(n), d, () => renderer.render(p.file, { data: d }));
-      return { path: p.path, title: renderer.head.title ?? titleFrom(p.path), description: renderer.head.description, nodes };
-    });
+      const own = renderer.head.title !== base.title ? renderer.head.title : undefined;
+      return { path: at, title: (isDynamic(p.path) ? own ?? heading(nodes) : renderer.head.title) ?? titleFrom(at), description: renderer.head.description, nodes };
+    };
+    pages = fixed.map(p => page(p, data.get(p)));
+    const patterns = site.filter(p => isDynamic(p.path)).map(p => ({ ...p, loc: { file: p.file, line: 1 } }));
+    pages.push(...crawl(patterns, shell, pages, diag, (at, p, params) => {
+      const d = loadData(p, project, diag, at, params);
+      active(at, d, params);
+      return page(p, d, at, params);
+    }));
   } else {
     const entry = path.join(project.root, cfg.entry), app = readEntry(entry, project, renderer, cfg, diag);
     if (app) {
@@ -83,8 +96,9 @@ function scan(routes: string, diag: Diagnostics): Page[] {
     if (server) diag.add("warning", "SERVER_ROUTE", "Route serveur ignorée.", { file: path.join(dir, server), line: 1 });
     if (page) {
       const file = path.join(dir, page), full = url || "/";
-      if (/\[/.test(full)) diag.add("error", "DYNAMIC_ROUTE", `Route dynamique non prise en charge : ${full}`, { file, line: 1 }, "Créer un dossier par page.");
-      else out.push({ path: full, file, layouts: chain, dirs: all });
+      const route = full.replace(/\[([A-Za-z_]\w*)\]/g, ":$1"); // [slug] → :slug
+      if (!supported(route)) refuse(diag, full, { file, line: 1 });
+      else out.push({ path: route, file, layouts: chain, dirs: all });
     }
     for (const f of files) if (f.isDirectory()) walk(path.join(dir, f.name), /^\(.*\)$/.test(f.name) ? url : `${url}/${f.name}`, chain, all);
   };
@@ -93,7 +107,7 @@ function scan(routes: string, diag: Diagnostics): Page[] {
 }
 
 /** Données renvoyées par les fonctions load(), si elles sont statiques. */
-function loadData(p: Page, project: Project, diag: Diagnostics): Record<string, unknown> {
+function loadData(p: Page, project: Project, diag: Diagnostics, at = p.path, params: Params = {}): Record<string, unknown> {
   const data: Record<string, unknown> = {};
   for (const dir of p.dirs) for (const kind of ["layout", "page"]) {
     if (kind === "page" && dir !== path.dirname(p.file)) continue;
@@ -104,7 +118,7 @@ function loadData(p: Page, project: Project, diag: Diagnostics): Record<string, 
       if (load === undefined) continue;
       try {
         if (load instanceof NotStatic) throw load;
-        Object.assign(data, invoke(load, [{ url: { pathname: p.path }, params: {}, route: { id: p.path }, data }]));
+        Object.assign(data, invoke(load, [{ url: { pathname: at }, params, route: { id: at }, data }]));
       } catch (e) {
         diag.add("error", "NOT_STATIC", `load() : ${(e as Error).message}.`, { file, line: (e as NotStatic).at?.line ?? 1 }, "Renvoyer directement des données locales, sans async ni fetch.");
       }

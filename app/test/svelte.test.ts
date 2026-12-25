@@ -156,3 +156,26 @@ test("formulaire e-mail : bind: et onsubmit remplacés par le script du thème",
   assert.match(page(r), /data-f2wp-email="a@b.fr"/);
   assert.ok(r.theme!.has("assets/js/forms.js"));
 });
+
+test("SvelteKit : [slug] rendu pour chaque lien, avec load() et page.params", async () => {
+  const r = await kit({
+    "src/lib/d.js": 'export const items = [{ slug: "a", title: "Alpha" }, { slug: "b", title: "Bêta" }];',
+    "src/routes/+layout.svelte": `<script>let { children } = $props();</script><header><p>Haut</p></header>{@render children()}`,
+    "src/routes/+page.svelte": `<script>import { items } from "$lib/d.js";</script><main><h1>Accueil</h1>{#each items as i}<a href="/liste/{i.slug}">{i.title}</a>{/each}</main>`,
+    "src/routes/liste/[slug]/+page.js": 'import { items } from "$lib/d.js"; export function load({ params }) { return { item: items.find((i) => i.slug === params.slug) }; }',
+    "src/routes/liste/[slug]/+page.svelte": `<script>import { page } from "$app/state"; let { data } = $props();</script><main><h1>{data.item.title}</h1><p>{page.params.slug}</p></main>`,
+  });
+  assert.deepEqual(errors(r), []);
+  assert.deepEqual(r.site!.pages.map(p => [p.path, p.title]), [["/", "Accueil"], ["/liste/a", "Alpha"], ["/liste/b", "Bêta"]]);
+  assert.match(page(r, "/liste/b"), />b</);
+});
+
+test("action use: d'apparition au défilement", async () => {
+  const r = await kit({
+    "src/main.ts": 'import { mount } from "svelte"; import App from "./App.svelte"; mount(App, { target: document.body });',
+    "src/App.svelte": `<script>import { reveal } from "./reveal.js";</script><main><h1 use:reveal={80}>Bonjour</h1></main>`,
+    "src/reveal.js": `export function reveal(node, delay = 0) { node.classList.add("reveal"); node.style.transitionDelay = delay + "ms"; const io = new IntersectionObserver(entries => entries.forEach(e => { if (e.isIntersecting) node.classList.add("vu"); })); io.observe(node); return { destroy() { io.disconnect(); } }; }`,
+  });
+  assert.equal(r.diagnostics.count("error"), 0);
+  assert.match(r.pages!.get("/")!, /<h1[^>]*class="[^"]*\breveal\b[^"]*f2wp-reveal-vu/);
+});

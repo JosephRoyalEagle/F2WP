@@ -4,6 +4,8 @@ import type { Config } from "../config.ts";
 import { ASSET, type IRSite } from "../ir.ts";
 import { block, type BlockMapper } from "./blocks.ts";
 import { FORM_SCRIPT } from "./form-script.ts";
+import { BURGER_SCRIPT } from "./burger-script.ts";
+import { REVEAL_SCRIPT } from "./reveal-script.ts";
 import type { MediaRegistry } from "./media.ts";
 
 export type Files = Map<string, Buffer | string>;
@@ -39,6 +41,7 @@ const base = (reset: { padding: boolean; border: boolean }) => `/* Neutralise le
 :where(p.t-span){display:inline}
 :where(.f2wp-w.wp-block-button) .wp-block-button__link{display:inline;width:auto;height:auto;text-align:inherit;word-break:normal}
 :where(.f2wp-w,.f2wp-fig).wp-block-image img{width:var(--f2wp-w,auto);height:var(--f2wp-h,auto);vertical-align:baseline}
+:where(.f2wp-w).wp-block-image>a{display:inline}
 :where(.f2wp-nav).wp-block-navigation{display:block;gap:0}
 :where(.f2wp-nav) .wp-block-navigation__container{display:block;gap:0;align-items:normal}
 :where(.f2wp-nav) .wp-block-navigation-item{background-color:transparent}
@@ -57,16 +60,29 @@ const base = (reset: { padding: boolean; border: boolean }) => `/* Neutralise le
 .f2wp-card .f2wp-cover{display:inline!important;margin:0!important;padding:0!important;border:0!important;background:none!important;color:inherit!important;font:inherit!important;letter-spacing:inherit!important;text-decoration:none!important}
 .f2wp-card .f2wp-cover::after{content:"";position:absolute;inset:0}
 `;
+/** L'éditeur n'exécute pas le script d'apparition : tout y est affiché. */
+const EDITOR_REVEAL = `[class*="f2wp-reveal-"],.wp-block-button[class*="f2wp-reveal-"]>a,.wp-block-image[class*="f2wp-reveal-"] img{opacity:1!important;visibility:visible!important;transform:none!important}
+`;
 /** Aspect par défaut du navigateur, retiré aux boutons par theme.json : le site d'origine partait de là. */
 const NATIVE_LINKS = `:where(.f2wp-w)>.wp-block-button__link:where(a[href]){color:LinkText;text-decoration:underline}
 :where(.f2wp-w)>.wp-block-button__link:where(button){color:ButtonText;background:ButtonFace;border:2px outset ButtonBorder;padding:1px 6px;font:400 13.3333px Arial;text-align:center}
 `;
+/** Le bouton de menu du site remplace celui de WordPress : c'est le CSS du site qui décide quand cacher le menu. */
+const BURGER_CSS = `.f2wp-burger-nav .wp-block-navigation__responsive-container-open{display:none!important}
+.f2wp-burger-nav.f2wp-c,.f2wp-burger-nav .wp-block-navigation__responsive-container:not(.is-menu-open),.f2wp-burger-nav .wp-block-navigation__responsive-container:not(.is-menu-open) :is(.wp-block-navigation__responsive-close,.wp-block-navigation__responsive-dialog,.wp-block-navigation__responsive-container-content),.f2wp-burger-nav.f2wp-flat .wp-block-navigation__responsive-container:not(.is-menu-open) :is(.wp-block-navigation__container,.wp-block-navigation-item){display:contents}
+.f2wp-burger-nav .wp-block-navigation__responsive-container:not(.is-menu-open) .wp-block-navigation__responsive-container-close{display:none}
+:is(.f2wp-burger-nav,.f2wp-burger-wrap):has(.is-menu-open){display:contents!important;visibility:visible!important}
+`;
 const FRONT = `/* Site public : les conteneurs ajoutés par Gutenberg disparaissent de la mise en page. */
-.f2wp-c:not(.wp-block-navigation),.f2wp-w:not(.wp-block-table),.f2wp-w>a:has(>img){display:contents}
+.f2wp-c:not(.wp-block-navigation),.f2wp-w:not(.wp-block-table){display:contents}
+/* Menu toujours visible : ses conteneurs s'effacent à toutes les largeurs. */
+.f2wp-nav.f2wp-c:has(>.wp-block-navigation__container),.f2wp-flat>.wp-block-navigation__container,.f2wp-flat>.wp-block-navigation__container>.wp-block-navigation-item{display:contents}
 .f2wp-w.wp-block-table{margin:0;overflow:visible}
 @media (min-width:600px){
 .f2wp-nav.f2wp-c,.f2wp-nav .wp-block-navigation__responsive-container:not(.is-menu-open),.f2wp-nav .wp-block-navigation__responsive-container:not(.is-menu-open) :is(.wp-block-navigation__responsive-close,.wp-block-navigation__responsive-dialog,.wp-block-navigation__responsive-container-content),.f2wp-flat .wp-block-navigation__responsive-container:not(.is-menu-open) .wp-block-navigation__container,.f2wp-flat>.wp-block-navigation__container,.f2wp-flat .wp-block-navigation__responsive-container:not(.is-menu-open) .wp-block-navigation-item,.f2wp-flat>.wp-block-navigation__container>.wp-block-navigation-item{display:contents}
 }
+/* Un effet sur un parent (flou d'en-tête, translation) limiterait le menu ouvert à la taille de ce parent. */
+:has(.f2wp-nav .is-menu-open){backdrop-filter:none!important;-webkit-backdrop-filter:none!important;filter:none!important;transform:none!important;will-change:auto!important}
 .f2wp-nav .wp-block-navigation__responsive-container.is-menu-open{background:var(--f2wp-menu-bg,Canvas);color:var(--f2wp-menu-text,CanvasText);padding:1.5rem}
 .f2wp-nav .is-menu-open .wp-block-navigation__responsive-container-content{align-items:center;padding-top:4rem}
 .f2wp-nav .is-menu-open ul{display:flex;flex-direction:column;align-items:center;gap:1.25rem;width:100%;height:auto;margin:0!important;padding:0!important;list-style:none}
@@ -103,7 +119,7 @@ function menuColors(root: postcss.Root): string {
   return vars.length ? `body{${vars.join(";")}}\n` : "";
 }
 
-export function buildTheme(cfg: Config, site: IRSite, mapper: BlockMapper, media: MediaRegistry, pageMarkup: Map<string, string>, forms = false): Files {
+export function buildTheme(cfg: Config, site: IRSite, mapper: BlockMapper, media: MediaRegistry, pageMarkup: Map<string, string>, use: { forms: boolean; reveal: boolean }): Files {
   const files: Files = new Map();
   const wrap = (slot: string) => { mapper.slot = slot; return mapper.map(site.shell); };
   const content = block("post-content", { className: "f2wp-c" });
@@ -139,11 +155,14 @@ export function buildTheme(cfg: Config, site: IRSite, mapper: BlockMapper, media
     if (d.prop === "padding" && /^0\w*$/.test(d.value)) reset.padding = true;
     if (/^border(-width)?$/.test(d.prop) && /^0/.test(d.value)) reset.border = true;
   }); });
-  files.set("assets/css/base.css", base(reset)); // éditeur
+  files.set("assets/css/base.css", base(reset) + (use.reveal ? EDITOR_REVEAL : "")); // éditeur
   files.set("assets/css/base-front.css", `@layer wp-blocks,f2wp-base;\n@layer f2wp-base{\n${base(reset)}}\n${NATIVE_LINKS}`);
   files.set("assets/css/site.css", css + "\n" + mapper.classes.extraCss() + "\n");
-  files.set("assets/css/front.css", menuColors(root) + FRONT);
-  if (forms) files.set("assets/js/forms.js", FORM_SCRIPT);
+  files.set("assets/css/front.css", menuColors(root) + FRONT + (mapper.burger ? BURGER_CSS : ""));
+  if (mapper.burger) files.set("assets/js/menu.js", BURGER_SCRIPT);
+  const scripts = [...(mapper.burger ? ["menu"] : []), ...(use.forms ? ["forms"] : []), ...(use.reveal ? ["reveal"] : [])];
+  if (use.forms) files.set("assets/js/forms.js", FORM_SCRIPT);
+  if (use.reveal) files.set("assets/js/reveal.js", REVEAL_SCRIPT);
   for (const f of media.files) files.set(`assets/media/${f.name}`, fs.readFileSync(f.source));
 
   files.set("theme.json", JSON.stringify({
@@ -212,8 +231,10 @@ ${site.externalStyles.map((u, i) => `	wp_enqueue_style( ${php(`${cfg.slug}-ext-$
 		$file = "assets/css/$name.css";
 		wp_enqueue_style( ${php(cfg.slug + "-")} . $name, get_theme_file_uri( $file ), $deps, (string) filemtime( get_theme_file_path( $file ) ) );
 	}
-${forms ? `	$script = 'assets/js/forms.js';
-	wp_enqueue_script( ${php(cfg.slug + "-forms")}, get_theme_file_uri( $script ), array(), (string) filemtime( get_theme_file_path( $script ) ), array( 'strategy' => 'defer' ) );
+${scripts.length ? `	foreach ( array( ${scripts.map(php).join(", ")} ) as $name ) {
+		$file = "assets/js/$name.js";
+		wp_enqueue_script( ${php(cfg.slug + "-")} . $name, get_theme_file_uri( $file ), array(), (string) filemtime( get_theme_file_path( $file ) ), array( 'strategy' => 'defer' ) );
+	}
 ` : ""}}, 20 );
 
 // WordPress recopie les classes du menu sur sa liste interne : les styles s'appliqueraient deux fois.

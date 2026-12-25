@@ -208,7 +208,7 @@ test("formulaires WhatsApp et e-mail : destinataires, script d'envoi et avertiss
   assert.match(home(ok), /<form class="f" novalidate="" data-f2wp-whatsapp="2250700000000">/);
   assert.match(home(ok), /<button type="button" data-f2wp-email="contact@exemple.com">/);
   assert.match(String(ok.theme!.get("assets/js/forms.js")), /wa\.me/);
-  assert.match(String(ok.theme!.get("functions.php")), /wp_enqueue_script\( 't-forms'/);
+  assert.match(String(ok.theme!.get("functions.php")), /array\( 'forms' \)/);
 
   const plain = await react(app(`<form onSubmit={() => {}}><input name="a" /></form>`));
   assert.ok(has(plain, "INTERACTION")); assert.ok(has(plain, "RAW_HTML"));
@@ -221,4 +221,50 @@ test("formulaires WhatsApp et e-mail : destinataires, script d'envoi et avertiss
 
   for (const bad of ['<form data-f2wp-whatsapp="07 00"></form>', '<form data-f2wp-email="a@b.fr?bcc=x@y.fr"></form>', '<form data-f2wp-email="a@b.fr" data-f2wp-whatsapp="2250700000000"></form>', '<div data-f2wp-email="a@b.fr">x</div>', '<form><button data-f2wp-email="a@b.fr">x</button></form>'])
     assert.equal(has(await react(app(bad)), "FORM_RECIPIENT")?.severity, "error", bad);
+});
+
+test("route à paramètre : une page par lien, y compris depuis une page trouvée", async () => {
+  const app = (extra = "") => `import { BrowserRouter, Link, Route, Routes, useParams } from "react-router";
+    const all = [{ slug: "un", title: "Premier", next: "deux" }, { slug: "deux", title: "Second", next: "un" }];
+    function Item() { const { slug } = useParams(); const x = all.find(i => i.slug === slug); return <main id="haut"><h1>{x.title}</h1><Link to={"/liste/" + x.next}>Suite</Link></main>; }
+    export default () => <BrowserRouter><Routes><Route path="/" element={<main><h1>Accueil</h1><Link to="/liste/un#haut">Un</Link></main>} /><Route path="/liste/:slug" element={<Item />} />${extra}</Routes></BrowserRouter>;`;
+  const r = await react(app());
+  assert.deepEqual(r.diagnostics.items, []);
+  assert.deepEqual(r.site!.pages.map(p => [p.path, p.title]), [["/", "Accueil"], ["/liste/un", "Premier"], ["/liste/deux", "Second"]]);
+  assert.match(has(await react(app('<Route path="/seul/:id" element={<Item />} />')), "DYNAMIC_ROUTE")!.message, /Aucun lien/);
+  assert.match(has(await react(app('<Route path="/x/:id?" element={<Item />} />')), "DYNAMIC_ROUTE")!.message, /non prise en charge/);
+  assert.ok(has(await react(app().replaceAll('"un"', '"1"').replace("/liste/un#", "/liste/1#")), "PAGE_NUMBER"));
+});
+
+test("apparition au défilement : signalée, puis assurée par le thème", async () => {
+  const app = (attr: string) => `import "./a.css"; export default () => <main><section id="a" className="reveal" ${attr}><h1>x</h1></section><a className="reveal" href="/#a" ${attr}>Lien</a></main>;`;
+  const css = { "src/a.css": ".reveal { opacity: 0; } .reveal.vu { opacity: 1; } .menu { opacity: 0; } .menu:hover { opacity: 1; } .menu.open { opacity: 1; }" };
+  assert.match(has(await react(app(""), css), "HIDDEN_BY_CSS")!.hint!, /data-f2wp-reveal="vu"/);
+  assert.equal(has(await react(app("").replaceAll("reveal", "menu"), css), "HIDDEN_BY_CSS"), undefined);
+  const r = await react(app('data-f2wp-reveal="vu"'), css);
+  assert.deepEqual(r.diagnostics.items, []);
+  assert.match(home(r), /class="wp-block-group reveal f2wp-reveal-vu"/);
+  assert.ok(r.theme!.has("assets/js/reveal.js"));
+  assert.match(String(r.theme!.get("assets/css/base.css")), /f2wp-reveal-/);
+  assert.doesNotMatch(String(r.theme!.get("assets/css/base-front.css")), /f2wp-reveal-/);
+  assert.match(String(r.theme!.get("assets/css/site.css")), /\.reveal\.vu:where\(\.f2wp-w,\.f2wp-i\)/); // conteneur du bouton
+  assert.equal(has(await react(app('data-f2wp-reveal=".vu"'), css), "REVEAL")?.severity, "error");
+});
+
+test("images : médiathèque, style en ligne et logo cliquable", async () => {
+  const r = await react(`import "./a.css"; export default () => <main><h1>x</h1>
+    <a href="/" className="tile"><span><img src="/un.svg" alt="" /></span><svg /></a>
+    <img src="/deux.svg" alt="" style={{ width: 80 }} /><a href="/" className="logo"><img className="s" src="/deux.svg" alt="" /></a></main>;`,
+    { "src/a.css": ".logo img.s { height: 52px; }", "public/un.svg": "<svg/>", "public/deux.svg": "<svg/>" });
+  assert.deepEqual(errors(r), []);
+  assert.ok(r.wpress!.includes("uploads/t") && r.database!.includes("t/un.svg'")); // image d'un bloc HTML
+  assert.match(css(r), /\.i-\w+\.i-\w+\.i-\w+:where\(\.f2wp-w,\.f2wp-i\) img ?\{ ?width:80px/);
+  assert.match(css(r), /\.a-logo\.s:where\(\.f2wp-w,\.f2wp-i\) img/);
+});
+
+test("menu du pied de page : toujours visible, sans bouton", async () => {
+  const nav = '<nav><a href="/#a">A</a><a href="/#b">B</a></nav>';
+  const r = await react(`export default () => <><header>${nav}</header><main><h1>x</h1></main><footer>${nav}</footer></>;`);
+  const all = [...r.theme!].filter(([f]) => /^(parts|patterns|templates)/.test(f)).map(([, d]) => String(d)).join("\n");
+  assert.deepEqual([...new Set(all.match(/"overlayMenu":"\w+"/g))].sort(), ['"overlayMenu":"mobile"', '"overlayMenu":"never"']);
 });
