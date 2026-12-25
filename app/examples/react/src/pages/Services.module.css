@@ -1,0 +1,8 @@
+.checks { padding-left: 20px; margin: 0 0 32px; }
+.checks li { margin-bottom: 6px; }
+.tile { display: block; padding: 26px; border-radius: 12px; background: #fff; border: 1px solid var(--color-line); color: var(--color-ink); margin-bottom: 48px; }
+.tile p { margin: 0; }
+.faq { border-top: 1px solid var(--color-line); padding: 16px 0; }
+.question { font-weight: 700; cursor: pointer; }
+.rates { width: 100%; border-collapse: collapse; margin-top: 40px; }
+.rates th, .rates td { text-align: left; padding: 10px; border-bottom: 1px solid var(--color-line); }

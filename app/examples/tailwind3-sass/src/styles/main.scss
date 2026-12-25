@@ -1,0 +1,6 @@
+@use "tokens" as t;
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+.btn { @apply rounded-lg bg-brand px-5 py-2.5 font-semibold text-white hover:bg-brand-dark; }
+.panel { @include t.card(24px); border: 1px solid theme("colors.ink.200"); &:hover { border-color: theme("colors.brand.DEFAULT"); } &__title { font-size: 1.25rem; font-weight: 700; } }

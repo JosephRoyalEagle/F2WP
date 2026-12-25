@@ -1,0 +1,10 @@
+.DS_Store
+node_modules/
+dist/
+.output/
+.env
+.env.*
+
+# Référence publique et volumineuse (180 Mo), à télécharger sur wordpress.org
+/docs/wordpress/
+/docs/wordpress-*.zip

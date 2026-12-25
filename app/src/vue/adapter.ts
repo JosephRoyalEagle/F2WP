@@ -1,0 +1,123 @@
+import fs from "node:fs";
+import path from "node:path";
+import type * as t from "@babel/types";
+import { babelParse } from "@vue/compiler-sfc";
+import type { Config } from "../config.ts";
+import type { Diagnostics } from "../diagnostics.ts";
+import { type IRNode, type IRPage, type IRSite } from "../ir.ts";
+import { evaluate, NotStatic, resetBudget, Scope } from "../frontend/evaluate.ts";
+import { Project } from "../frontend/modules.ts";
+import { hasSlot } from "../frontend/html.ts";
+import { finishSite } from "../frontend/site.ts";
+import { Renderer } from "./component.ts";
+
+interface Route { path: string; file: string; name?: string; title?: string; description?: string }
+
+export async function analyzeVue(root: string, cfg: Config, diag: Diagnostics): Promise<IRSite> {
+  resetBudget();
+  const project = new Project(root);
+  const renderer = new Renderer(project, diag);
+  const app = path.join(project.root, cfg.app);
+  const entry = path.join(project.root, cfg.entry);
+
+  if (fs.existsSync(entry)) {
+    for (const st of babelParse(fs.readFileSync(entry, "utf8"), { sourceType: "module", plugins: ["typescript"] }).program.body) {
+      if (st.type !== "ImportDeclaration") continue;
+      const f = project.resolve(st.source.value, entry);
+      if (f?.endsWith(".vue")) renderer.load(f);
+      else renderer.styles.addImport(st.source.value, entry, st.loc?.start.line);
+    }
+  }
+
+  const routes = readRoutes(project, cfg, diag);
+  if (!routes.length) diag.add("error", "NO_PAGES", "Aucune page trouvée.", undefined, `Déclarer les routes dans ${cfg.router} ou placer les pages dans ${cfg.pages}.`);
+
+  let shell: IRNode[] = [{ type: "page-slot" }];
+  if (fs.existsSync(app)) {
+    renderer.partsMode = true;
+    shell = renderer.render(app);
+    renderer.partsMode = false;
+    if (!hasSlot(shell)) diag.add("error", "NO_ROUTER_VIEW", "App.vue ne contient pas <RouterView />.", { file: app });
+  }
+  const pages: IRPage[] = routes.map(r => ({ path: r.path, title: r.title ?? path.basename(r.file, ".vue").replace(/(Page|View)$/, ""), description: r.description, nodes: renderer.render(r.file) }));
+
+  return finishSite({
+    framework: "vue", project, diag, styles: renderer.styles, shell, pages, scopeClasses: [...renderer.scopeNames],
+    names: new Map(routes.filter(r => r.name).map(r => [r.name!, r.path])),
+  });
+}
+
+function readRoutes(project: Project, cfg: Config, diag: Diagnostics): Route[] {
+  const file = [cfg.router, cfg.router.replace(/\.ts$/, ".js")].map(f => path.join(project.root, f)).find(fs.existsSync);
+  return file ? parseRouter(file, project, diag) : scanPages(path.join(project.root, cfg.pages));
+}
+
+/** Sans routeur : Home.vue → /, About.vue → /about. */
+function scanPages(dir: string): Route[] {
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir).filter(f => f.endsWith(".vue")).sort().map(f => {
+    const base = f.replace(/\.vue$/, "").replace(/(Page|View)$/, "");
+    const slug = base.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
+    return { file: path.join(dir, f), path: ["home", "index", "accueil"].includes(slug) ? "/" : "/" + slug, title: base };
+  });
+}
+
+function parseRouter(file: string, project: Project, diag: Diagnostics): Route[] {
+  const body = babelParse(fs.readFileSync(file, "utf8"), { sourceType: "module", plugins: ["typescript"] }).program.body;
+  const components = new Map<string, string>();
+  let list: t.ArrayExpression | undefined;
+  const strip = (n: t.Node | null | undefined): t.Node | null | undefined => n && (n.type === "TSAsExpression" || n.type === "TSSatisfiesExpression") ? strip(n.expression) : n;
+  const visit = (id: string, init: t.Node | null | undefined) => {
+    const n = strip(init);
+    if (id === "routes" && n?.type === "ArrayExpression") list = n;
+    if (n?.type === "CallExpression" && n.arguments[0]?.type === "ObjectExpression")
+      for (const p of n.arguments[0].properties) if (p.type === "ObjectProperty" && p.key.type === "Identifier" && p.key.name === "routes") visit("routes", p.value);
+    if (n?.type === "ArrowFunctionExpression") { const f = lazy(n); if (f) components.set(id, f); }
+  };
+  const lazy = (n: t.Node): string | undefined => {
+    if (n.type !== "ArrowFunctionExpression") return;
+    const c = n.body as t.CallExpression & { source?: t.Node };
+    const src = c.type === "CallExpression" && c.callee.type === "Import" ? c.arguments[0] : (c as t.Node).type === "ImportExpression" ? c.source : undefined;
+    return src?.type === "StringLiteral" ? project.resolve(src.value, file) : undefined;
+  };
+  for (const st of body) {
+    if (st.type === "ImportDeclaration") {
+      const f = project.resolve(st.source.value, file);
+      if (f?.endsWith(".vue")) for (const s of st.specifiers) components.set(s.local.name, f);
+    }
+    const d = st.type === "ExportNamedDeclaration" || st.type === "ExportDefaultDeclaration" ? st.declaration : st;
+    if (d?.type === "VariableDeclaration") for (const v of d.declarations) if (v.id.type === "Identifier") visit(v.id.name, v.init);
+    if (d?.type === "CallExpression") visit("", d);
+  }
+  const at = (n: t.Node) => ({ file, line: n.loc?.start.line });
+  if (!list) { diag.add("error", "ROUTER", "Tableau « routes » introuvable ou non statique.", { file }); return []; }
+
+  const out: Route[] = [];
+  const read = (arr: t.ArrayExpression, base: string) => {
+    for (const e of arr.elements) {
+      if (e?.type !== "ObjectExpression") { if (e) diag.add("error", "ROUTER", "Route non statique.", at(e)); continue; }
+      const get = (k: string) => e.properties.find((p): p is t.ObjectProperty => p.type === "ObjectProperty" && p.key.type === "Identifier" && p.key.name === k)?.value;
+      const val = (n: t.Node | undefined) => { try { return n && evaluate(n, new Scope()); } catch (x) { if (x instanceof NotStatic) return undefined; throw x; } };
+      const raw = val(get("path"));
+      if (typeof raw !== "string") { diag.add("error", "ROUTER", "Chemin de route non statique.", at(e)); continue; }
+      const p = raw.startsWith("/") ? raw : `${base}/${raw}`;
+      const full = p.replace(/\/+/g, "/").replace(/(.)\/$/, "$1") || "/";
+      if (full.includes("*")) { diag.add("info", "ROUTE_404", `Route ${full} ignorée : WordPress gère la page 404.`, at(e)); continue; }
+      if (full.includes(":")) { diag.add("error", "DYNAMIC_ROUTE", `Route dynamique non prise en charge : ${full}`, at(e), "Déclarer une route par page."); continue; }
+      if (get("redirect")) { diag.add("warning", "REDIRECT", `Redirection ignorée : ${full}`, at(e)); continue; }
+      const kids = strip(get("children"));
+      if (kids?.type === "ArrayExpression") {
+        if (get("component")) diag.add("error", "NESTED_LAYOUT", `Mise en page imbriquée non prise en charge : ${full}`, at(e), "Utiliser une seule coquille (App.vue) et des composants.");
+        read(kids, full); continue;
+      }
+      const c = get("component");
+      const f = c?.type === "Identifier" ? components.get(c.name) : c ? lazy(c) : undefined;
+      if (!f) { diag.add("error", "ROUTER", `Composant de la route ${full} introuvable.`, at(e)); continue; }
+      const meta = (val(get("meta")) ?? {}) as Record<string, unknown>;
+      const name = val(get("name"));
+      out.push({ path: full, file: f, name: typeof name === "string" ? name : undefined, title: typeof meta.title === "string" ? meta.title : undefined, description: typeof meta.description === "string" ? meta.description : undefined });
+    }
+  };
+  read(list, "");
+  return out;
+}

@@ -1,0 +1,3 @@
+$radius: 14px;
+$gap: 18px;
+@mixin card($pad: 20px) { padding: $pad; border-radius: $radius; background: #fff; }

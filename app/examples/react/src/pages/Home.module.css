@@ -1,0 +1,5 @@
+.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-top: 28px; }
+.band { background: url("@/assets/images/motif.svg") #efe6da; }
+.quote { margin: 0; font-family: var(--font-title); font-size: 28px; text-align: center; }
+.author { font-size: 16px; font-style: normal; color: var(--color-accent); }
+@media (max-width: 800px) { .cards { grid-template-columns: 1fr; } }

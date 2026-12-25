@@ -1,0 +1,35 @@
+{
+  "name": "f2wp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Compile un site Vue ou React en site WordPress natif (Gutenberg), importable avec All-in-One WP Migration",
+  "type": "module",
+  "bin": {
+    "f2wp": "./src/cli.ts"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "f2wp": "node src/cli.ts",
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@babel/types": "^7.29.20",
+    "@vue/compiler-dom": "^3.5.48",
+    "@vue/compiler-sfc": "^3.5.48",
+    "fflate": "^0.8.4",
+    "image-size": "^2.4.0",
+    "postcss": "^8.5.35",
+    "postcss-nested": "^7.0.2",
+    "postcss-selector-parser": "^7.2.1",
+    "sass": "^1.109.0",
+    "tailwindcss": "^4.3.5",
+    "tailwindcss3": "npm:tailwindcss@^3.4.19"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "^5.9.3"
+  }
+}

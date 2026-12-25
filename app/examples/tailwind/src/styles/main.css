@@ -1,0 +1,4 @@
+@import "tailwindcss";
+@theme { --color-brand: #0f766e; --color-brand-dark: #134e4a; --font-display: Georgia, serif; }
+@layer components { .chip { @apply inline-block rounded-full bg-brand/10 px-3 py-1 text-sm font-medium text-brand; } }
+@utility container-page { max-width: 68rem; margin-inline: auto; padding-inline: 1.5rem; }

@@ -1,0 +1,169 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { compile } from "../src/build.ts";
+import { jsxText } from "../src/react/jsx.ts";
+
+type Result = Awaited<ReturnType<typeof compile>>;
+const errors = (r: Result) => r.diagnostics.items.filter(d => d.severity === "error").map(d => `${d.code} ${d.file}:${d.line} ${d.message}`);
+const has = (r: Result, code: string) => r.diagnostics.items.find(d => d.code === code);
+const home = (r: Result) => r.pages!.get("/")!;
+const css = (r: Result) => String(r.theme!.get("assets/css/site.css"));
+const part = (r: Result, name: string) => String(r.theme!.get(`patterns/hidden-${name}.php`) ?? r.theme!.get(`parts/${name}.html`));
+
+/** Projet React minimal : App.tsx est rendu par main.tsx. */
+function react(app: string, extra: Record<string, string> = {}): Promise<Result> {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "f2wp-react-"));
+  const files = {
+    "package.json": '{"dependencies":{"react":"^19.0.0"}}', "f2wp.config.json": '{"standard":"1.0","name":"T","slug":"t"}',
+    "src/main.tsx": 'import { createRoot } from "react-dom/client";\nimport App from "./App";\nconst root = createRoot(document.getElementById("root")!);\nroot.render(<App />);',
+    "src/App.tsx": app, ...extra,
+  };
+  for (const [f, c] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); fs.writeFileSync(path.join(root, f), c); }
+  return compile(root);
+}
+
+for (const [name, paths] of [["react", ["/", "/services", "/contact"]], ["react-tailwind", ["/", "/about"]]] as const)
+  test(`l'exemple ${name} compile sans erreur, ni avertissement, ni HTML brut`, async () => {
+    const r = await compile(path.join(import.meta.dirname, "../examples", name));
+    assert.deepEqual(r.diagnostics.items.filter(d => d.severity !== "info"), []);
+    assert.equal(r.blocks.html ?? 0, 0);
+    assert.deepEqual(r.site!.pages.map(p => p.path), paths);
+    assert.ok(r.wpress);
+  });
+
+test("mise en page : en-tête et pied de page partagés, contenu séparé, titres et descriptions", async () => {
+  const r = await compile(path.join(import.meta.dirname, "../examples/react"));
+  assert.match(part(r, "site-header"), /wp:navigation /);
+  assert.doesNotMatch(home(r), /Menu principal|Instagram/);
+  assert.deepEqual(r.site!.pages.map(p => p.title), ["Accueil", "Services", "Contact"]);
+  assert.equal(r.site!.pages[1]!.description, "Draps, rideaux et nappes sur mesure.");
+});
+
+test("lien actif de NavLink : ses classes deviennent [aria-current=page]", async () => {
+  const r = await compile(path.join(import.meta.dirname, "../examples/react-tailwind"));
+  assert.match(css(r), /\.nav-active[^{]*\[aria-current=page\]\s*\{\s*color: var\(--color-brand\)/);
+  assert.match(part(r, "header"), /text-slate-600 nav-active/);
+});
+
+test("CSS Modules : classes isolées, :global, composes et animations", async () => {
+  const r = await react(`import a from "./A.module.css"; import b from "./b/A.module.scss";
+    export default () => <main className={a.box}><p className={a["le-titre"]}>x</p><p className={b.box}>y</p><p className={a.absente}>z</p></main>;`, {
+    "src/A.module.css": ".base{margin:0} .box{color:red;animation:tourne 1s} .box :global(.libre) .le-titre{color:blue} .le-titre{composes:base} @keyframes tourne{to{opacity:0}}",
+    "src/b/A.module.scss": "$c: green; .box { color: $c; &:hover { color: black; } }",
+  });
+  assert.deepEqual(errors(r), []);
+  assert.match(home(r), /"A_le-titre A_base"/); assert.match(home(r), /"A-2_box"/); assert.doesNotMatch(home(r), /undefined/);
+  assert.match(css(r), /\.A_box \.libre \.A_le-titre/); assert.match(css(r), /animation:\s*A_tourne 1s/); assert.match(css(r), /@keyframes A_tourne/);
+  assert.match(css(r), /\.A-2_box:hover/);
+});
+
+test("composants : hooks, contexte, conditions, boucles, slots et propriétés transmises", async () => {
+  const r = await react(`import React, { createContext, forwardRef, memo, useContext, useEffect, useMemo, useReducer, useState } from "react";
+    import { prix, type Ligne } from "./data"; import * as data from "./data"; import * as Icons from "./icons";
+    const Ctx = createContext({ nom: "défaut" });
+    function useNom() { const { nom } = useContext(Ctx); return nom.toUpperCase(); }
+    const Button = forwardRef<HTMLAnchorElement, any>(({ className = "btn", ...rest }, ref) => <a ref={ref} className={className} {...rest} />);
+    const Card = memo(function Card({ children, titre: Titre = "h3" }: any) { return <article><Titre>{React.Children.count(children)}</Titre>{children}</article>; });
+    Card.Pied = ({ children }: any) => <small>{children}</small>;
+    const Etat = ({ v }: { v: string }) => { switch (v) { case "a": case "b": return <i>ab</i>; default: return <i>autre</i>; } };
+    const Fn = ({ children }: any) => typeof children === "function" ? children(7) : null;
+    export default function App() {
+      const [ouvert, setOuvert] = useState(false);
+      const [n] = useReducer((s: number) => s + 1, 4);
+      const lignes: Ligne[] = useMemo(() => data.lignes.filter(Boolean).sort((a, b) => a.p - b.p), []);
+      const total = lignes.reduce((s, l) => s + l.p, 0);
+      useEffect(() => { document.title = "x"; }, []);
+      if (n > 10) return null;
+      return <Ctx.Provider value={{ nom: "lin" }}><main style={{ padding: 8, lineHeight: 1.5, "--x": 2, WebkitLineClamp: 2 } as any}>
+        <Nom /> {/* commentaire */}
+        {ouvert && <p>secret</p>}
+        {lignes.map(({ t, p }) => <React.Fragment key={t}><p>{t} : {prix(p)}</p></React.Fragment>)}
+        <Card titre="h2"><p>a</p><p>b</p></Card><Card.Pied>pied</Card.Pied>
+        <p><Etat v="b" /><Etat v="z" /></p><Fn>{(x: number) => <p>fonction {x}</p>}</Fn>
+        <Button href="#top" onClick={() => setOuvert(true)}>Total {total}</Button>
+        {[...Array(2)].map((_, i) => <hr key={i} />)}<Icons.Rond />
+        <label htmlFor="c" tabIndex={0}>L</label>
+      </main></Ctx.Provider>;
+    }
+    function Nom() { return <h1>{useNom()}</h1>; }`, {
+    "src/data.ts": 'export interface Ligne { t: string; p: number }\nexport const lignes = [{ t: "B", p: 20 }, null, { t: "A", p: 5 }];\nexport function prix(p: number) { if (p > 10) { return `${p.toFixed(1)} €`; } return "petit"; }',
+    "src/icons.jsx": 'export function Rond() { return <svg viewBox="0 0 4 4" strokeWidth={2}><circle r="2" /></svg>; }',
+  });
+  assert.deepEqual(errors(r), []);
+  const h = home(r);
+  for (const x of ["<h1 class=\"wp-block-heading\">LIN</h1>", "A : petit", "B : 20.0 €", ">2</h2>", "pied", "<i>ab</i><i>autre</i>", "fonction 7", "Total 25", 'stroke-width="2"', 'viewBox="0 0 4 4"', 'for="c"', 'tabindex="0"']) assert.ok(h.includes(x), x + "\n" + h);
+  assert.ok(h.indexOf("A : petit") < h.indexOf("B : 20.0"));
+  assert.doesNotMatch(h, /secret|commentaire/);
+  assert.equal(r.blocks.separator, 2);
+  assert.match(css(r), /padding:8px;line-height:1\.5;--x:2;-webkit-line-clamp:2/);
+  assert.ok(has(r, "INTERACTION"));
+});
+
+test("site d'une page sans routeur : en-tête et pied de page séparés", async () => {
+  const r = await react(`const Top = () => <header><nav><a href="#a">A</a><a href="#b">B</a></nav></header>;
+    const Hero = () => <section id="a"><h1>Bonjour</h1></section>;
+    const Bas = () => <footer><p>Fin</p></footer>;
+    export default function App() { return <div className="app"><Top /><Hero /><section id="b"><p>Suite</p></section><Bas /></div>; }`);
+  assert.deepEqual(errors(r), []);
+  assert.match(home(r), /Bonjour[\s\S]*Suite/); assert.doesNotMatch(home(r), /Fin|wp:navigation/);
+  assert.match(part(r, "top"), /wp:navigation/); assert.match(part(r, "bas"), /Fin/);
+});
+
+test("routes : useRoutes, imbrication, liens relatifs, redirection, doublon de mise en page", async () => {
+  const router = 'import { BrowserRouter, Link, Navigate, Outlet, useLocation, useRoutes } from "react-router-dom";';
+  const r = await react(`${router}
+    const Racine = () => <><header><Link to="/">Logo</Link></header><Outlet /></>;
+    const Sous = () => { const { pathname } = useLocation(); return <main><p>ici {pathname}</p><Outlet context={3} /></main>; };
+    const Routes = () => useRoutes([{ element: <Racine />, children: [{ index: true, element: <main><Link to="offre/pro">Pro</Link></main> }, { path: "offre", element: <Sous />, children: [{ index: true, element: <p>liste</p> }, { path: "pro", element: <p>détail</p> }] }, { path: "vieux", element: <Navigate to="/" /> }] }]);
+    export default () => <BrowserRouter><Routes /></BrowserRouter>;`);
+  assert.deepEqual(errors(r), []);
+  assert.deepEqual([...r.pages!.keys()], ["/", "/offre", "/offre/pro"]);
+  assert.match(r.pages!.get("/offre/pro")!, /ici \/offre\/pro[\s\S]*détail/);
+  assert.doesNotMatch(r.pages!.get("/offre/pro")!, /Logo/);
+  assert.equal(has(r, "BROKEN_LINK"), undefined); assert.ok(has(r, "REDIRECT"));
+  const two = await react(`${router} import { Routes, Route } from "react-router-dom"; const L = () => <><header>x</header><Outlet /></>;
+    export default () => <BrowserRouter><Routes><Route element={<L />}><Route index element={<p>a</p>} /></Route><Route path="nu" element={<p>b</p>} /></Routes></BrowserRouter>;`);
+  assert.ok(has(two, "LAYOUT"));
+});
+
+test("ce qui dépend de l'exécution est refusé, avec fichier et ligne", async () => {
+  const r = await react(`import { useEffect, useState } from "react"; import { useParams, Route, Routes, BrowserRouter } from "react-router-dom";
+    import { Swiper } from "swiper/react"; import styled from "styled-components";
+    const Titre = styled.h1\`color:red\`;
+    class Vieux extends Component { render() { return <p>x</p>; } }
+    function Page() { const { id } = useParams(); const [d, setD] = useState([]); useEffect(() => { fetch("/api").then(setD); }, []);
+      return <main><p>{id}</p><p>{window.innerWidth}</p><Swiper /><Titre>t</Titre><Vieux /><img src="/absente.png" alt="" /></main>; }
+    export default () => <BrowserRouter><Routes><Route path="/" element={<Page />} /><Route path="/p/:id" element={<Page />} /></Routes></BrowserRouter>;`);
+  assert.equal(r.wpress, undefined);
+  for (const c of ["NOT_STATIC", "UNKNOWN_COMPONENT", "DYNAMIC_ROUTE", "ASSET_MISSING", "DATA_FETCH"]) assert.ok(has(r, c), c);
+  assert.equal(r.diagnostics.items.filter(d => d.code === "UNKNOWN_COMPONENT").length, 3);
+  assert.ok(r.diagnostics.items.every(d => d.file && d.line), JSON.stringify(r.diagnostics.items));
+});
+
+test("le code du projet n'est jamais exécuté", async () => {
+  const marker = path.join(os.tmpdir(), "f2wp-react-execute-" + process.pid);
+  const r = await react(`import fs from "node:fs"; fs.writeFileSync(${JSON.stringify(marker)}, "x");
+    export default function App() { const p = (() => {}).constructor("return process")(); return <main><p>{p}</p><p>{[].constructor.name}</p></main>; }`);
+  assert.ok(!fs.existsSync(marker)); assert.ok(errors(r).length); assert.equal(r.wpress, undefined);
+});
+
+test("récursion et boucles infinies sont arrêtées", async () => {
+  const r = await react(`const A = () => <div><A /></div>; const f = (n: number): number => f(n + 1); export default () => <main><A /><p>{f(0)}</p></main>;`);
+  assert.ok(has(r, "RECURSION")); assert.ok(has(r, "NOT_STATIC"));
+});
+
+test("configuration : framework détecté, méta-frameworks et champs Vue refusés", async () => {
+  const app = "export default () => <main><h1>x</h1></main>;";
+  assert.equal((await react(app)).config!.framework, "react");
+  assert.match(has(await react(app, { "package.json": '{"dependencies":{"react":"1","next":"15"}}' }), "CONFIG_INVALID")!.message, /next/);
+  assert.match(has(await react(app, { "f2wp.config.json": '{"standard":"1.0","name":"T","slug":"t","router":"src/r.ts"}' }), "CONFIG_INVALID")!.message, /router/);
+});
+
+test("espaces du JSX, comme React", () => {
+  assert.equal(jsxText("\n   Bonjour\n   le monde \n "), "Bonjour le monde");
+  assert.equal(jsxText(" à "), " à ");
+  assert.equal(jsxText("\n  "), "");
+});

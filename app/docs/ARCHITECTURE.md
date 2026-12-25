@@ -1,0 +1,33 @@
+# Architecture et décisions
+
+```
+Projet Vue   ─► src/vue   ─┐
+                           ├─► src/ir.ts ─► src/wordpress ─┬─► site.wpress
+Projet React ─► src/react ─┘                               └─► thème.zip
+```
+
+`compile()` dans `src/build.ts` est le seul point d'entrée : pas d'affichage, pas d'écriture. La ligne de commande l'utilise, la future application de bureau aussi.
+
+## Décisions
+
+1. **Le `.wpress` est la sortie principale.** Un thème ne contient ni pages, ni médias, ni réglage de page d'accueil. Le thème ZIP sort du même moteur ; ses pages y sont proposées comme compositions.
+2. **Blocs natifs, sans extension.** Le site reste modifiable même si F2WP disparaît. Des blocs sur mesure ne se justifieront que pour des interactions sans équivalent natif.
+3. **Le CSS d'origine est conservé.** Gutenberg ajoute des conteneurs et déplace les classes : `class-map.ts` note où chaque classe a atterri et réécrit les sélecteurs, à spécificité égale autant que possible. `front.css` retire ces conteneurs de la mise en page. Sur le site public, le CSS des blocs WordPress est placé dans une couche (`@layer wp-blocks`), donc celui du site l'emporte toujours. Les `@layer` du site sont aplatis dans leur ordre.
+4. **Aucun code du projet n'est exécuté.** `evaluate.ts` interprète un sous-ensemble de JavaScript.
+5. **L'import garde les comptes.** `database.sql` remplace pages, articles, médias et commentaires, et quelques réglages. Il ne touche pas aux utilisateurs.
+6. **URLs en jetons** (`%F2WP_URL:…%`) jusqu'à l'écriture : adresse fictive en base, remplacée par All-in-One WP Migration ; PHP dans le thème.
+
+7. **Sass et Tailwind sont compilés par F2WP** (`src/frontend/styles.ts`, `src/frontend/tailwind.ts`) avec les compilateurs officiels. Tailwind reçoit les classes réellement rendues, et sa configuration est lue de façon statique.
+8. **Bootstrap est adapté sur l'IR** (`src/bootstrap.ts`), donc pour tous les futurs frameworks : ses composants JavaScript deviennent leurs équivalents HTML avant la conversion en blocs.
+9. **React part du fichier d'entrée.** Le composant passé à `createRoot().render()` est interprété comme une fonction : routeur, contextes et mises en page sont trouvés où qu'ils soient. `library.ts` fournit l'équivalent statique des hooks et de React Router.
+10. **La coquille React est la mise en page commune à toutes les routes.** Les mises en page plus profondes sont intégrées au contenu de leurs pages.
+11. **Style actif de `NavLink`** : le lien reçoit une classe repère et les règles de ses classes actives sont doublées avec `[aria-current=page]`, que WordPress pose lui-même.
+12. **Les réglages par défaut du navigateur sont rétablis** (`theme.ts`) là où WordPress les modifie : `box-sizing`, soulignement et couleur des liens, aspect des boutons.
+
+## Ajouter un framework
+
+Écrire un adaptateur qui renvoie un `IRSite` (HTML statique résolu, styles, pages), en réutilisant `src/frontend`. Étapes dans [AGENTS.md](../../AGENTS.md).
+
+## Format `.wpress`
+
+Relevé dans le code d'All-in-One WP Migration 7.115. Par fichier : nom (255 octets), taille (14), date (12), dossier (4088), CRC32 (8), puis le contenu. Bloc final : taille et CRC32 de l'archive. `package.json` est toujours en premier. Dans le SQL, le préfixe des tables est `SERVMASK_PREFIX_`.

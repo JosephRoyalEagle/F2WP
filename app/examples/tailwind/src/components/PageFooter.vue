@@ -1,0 +1,1 @@
+<template><footer class="bg-gray-900 py-10 text-sm text-gray-400"><div class="container-page flex flex-col justify-between gap-4 md:flex-row"><p>© Verdure</p><ul class="flex gap-5"><li><RouterLink to="/" class="hover:text-white">Accueil</RouterLink></li><li><RouterLink to="/about" class="hover:text-white">À propos</RouterLink></li></ul></div></footer></template>

@@ -1,0 +1,7 @@
+{
+  "standard": "1.0",
+  "framework": "react",
+  "name": "Café Nord",
+  "slug": "demo-react-tailwind",
+  "description": "Torréfacteur de quartier"
+}

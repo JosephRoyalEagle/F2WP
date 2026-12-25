@@ -1,0 +1,1 @@
+{ "standard": "1.0", "name": "Démo bootstrap", "slug": "demo-bootstrap", "router": "src/router.ts" }

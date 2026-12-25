@@ -1,0 +1,1 @@
+<template><footer class="py-4 bg-dark text-white-50"><div class="container d-flex justify-content-between"><span>© Cabinet Bleu</span><a class="link-light" href="mailto:a@example.com">Écrire</a></div></footer></template>

@@ -1,0 +1,7 @@
+@import "tailwindcss";
+@theme {
+  --color-brand: #1e4d5c;
+  --color-sand: #f5efe6;
+  --font-sans: "Avenir Next", Avenir, system-ui, sans-serif;
+}
+@layer components { .btn { @apply inline-block rounded-lg px-5 py-2.5 font-semibold; } }
