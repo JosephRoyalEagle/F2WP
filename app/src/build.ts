@@ -66,6 +66,6 @@ export function writeResult(r: Result, out: string): string[] {
   const save = (name: string, d: string | Uint8Array) => { fs.writeFileSync(path.join(out, name), d); written.push(path.join(out, name)); };
   if (r.wpress) save(`${slug}.wpress`, r.wpress);
   if (r.zip) save(`${slug}-theme.zip`, r.zip);
-  save("f2wp-report.json", JSON.stringify({ f2wp: "0.1.0", standard: "1.0", site: r.config!.name, pages: r.site?.pages.map(p => ({ path: p.path, title: p.title })), blocks: r.blocks, diagnostics: r.diagnostics.items }, null, 2));
+  save("f2wp-report.json", JSON.stringify({ f2wp: "0.1.1", standard: "1.0", site: r.config!.name, pages: r.site?.pages.map(p => ({ path: p.path, title: p.title })), blocks: r.blocks, diagnostics: r.diagnostics.items }, null, 2));
   return written;
 }

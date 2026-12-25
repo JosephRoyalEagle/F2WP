@@ -24,7 +24,21 @@ Champs facultatifs :
 | `mobileMenu` | `"mobile"` : bouton de menu WordPress sous 600 px, par défaut ; `"never"` : menu toujours visible |
 | `app`, `router`, `pages` | Vue seulement : chemins de `App.vue`, du routeur et des pages |
 
-Aperçu du thème (Apparence > Thèmes) : placez une capture `screenshot.png`, `.jpg` ou `.webp` à la racine du projet, idéalement en 1200 × 900. Sinon, F2WP prend la première photo du site d'au moins 600 px de large.
+## Image du thème
+
+C'est l'image affichée dans **Apparence → Thèmes**. Placer une capture du site à la racine du projet, à côté de `package.json` :
+
+```
+mon-site/
+├── f2wp.config.json
+├── package.json
+├── screenshot.png     l'image du thème
+└── src/
+```
+
+- Nom exact, en minuscules : `screenshot.png`, `screenshot.jpg`, `screenshot.jpeg` ou `screenshot.webp`.
+- Taille conseillée : 1200 × 900 pixels.
+- Sans ce fichier, F2WP prend la première photo du site (PNG, JPEG ou WebP) d'au moins 600 px de large. S'il n'y en a pas, le thème n'a pas d'image.
 
 ## Règles communes
 

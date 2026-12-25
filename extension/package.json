@@ -2,7 +2,7 @@
   "name": "f2wp",
   "displayName": "F2WP : Vue, React et Svelte vers WordPress",
   "description": "Vérifie et convertit un site Vue, React ou Svelte en site WordPress natif (Gutenberg), importable avec All-in-One WP Migration",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "JosephRoyalEagle",
   "license": "MIT",
   "private": true,
