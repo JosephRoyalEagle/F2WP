@@ -52,7 +52,8 @@ const base = (reset: { padding: boolean; border: boolean }) => `/* Neutralise le
 :where(.wp-block-group,.wp-block-buttons,a.wp-block-button__link,.wp-block-quote,.wp-block-code,.wp-block-details,.wp-block-image img,ol,ul){box-sizing:content-box}
 :where(.f2wp-nav .wp-block-navigation-item__content[href]){color:LinkText;text-decoration:underline}
 .f2wp-card{position:relative}
-.f2wp-card .f2wp-cover{color:inherit;text-decoration:none}
+/* Ce lien n'existe pas dans le projet : les règles du site pour « a » visent la carte, pas lui. */
+.f2wp-card .f2wp-cover{display:inline!important;margin:0!important;padding:0!important;border:0!important;background:none!important;color:inherit!important;font:inherit!important;letter-spacing:inherit!important;text-decoration:none!important}
 .f2wp-card .f2wp-cover::after{content:"";position:absolute;inset:0}
 `;
 /** Aspect par défaut du navigateur, retiré aux boutons par theme.json : le site d'origine partait de là. */
@@ -65,7 +66,7 @@ const FRONT = `/* Site public : les conteneurs ajoutés par Gutenberg disparaiss
 @media (min-width:600px){
 .f2wp-nav.f2wp-c,.f2wp-nav .wp-block-navigation__responsive-container:not(.is-menu-open),.f2wp-nav .wp-block-navigation__responsive-container:not(.is-menu-open) :is(.wp-block-navigation__responsive-close,.wp-block-navigation__responsive-dialog,.wp-block-navigation__responsive-container-content),.f2wp-flat .wp-block-navigation__responsive-container:not(.is-menu-open) .wp-block-navigation__container,.f2wp-flat>.wp-block-navigation__container,.f2wp-flat .wp-block-navigation__responsive-container:not(.is-menu-open) .wp-block-navigation-item,.f2wp-flat>.wp-block-navigation__container>.wp-block-navigation-item{display:contents}
 }
-.f2wp-nav .wp-block-navigation__responsive-container.is-menu-open{background:Canvas;color:CanvasText;padding:1.5rem}
+.f2wp-nav .wp-block-navigation__responsive-container.is-menu-open{background:var(--f2wp-menu-bg,Canvas);color:var(--f2wp-menu-text,CanvasText);padding:1.5rem}
 .f2wp-nav .is-menu-open .wp-block-navigation__responsive-container-content{align-items:center;padding-top:4rem}
 .f2wp-nav .is-menu-open ul{display:flex;flex-direction:column;align-items:center;gap:1.25rem;width:100%;height:auto;margin:0!important;padding:0!important;list-style:none}
 .f2wp-nav .is-menu-open .has-child{flex-direction:column;align-items:center!important;gap:1rem}
@@ -84,6 +85,22 @@ const FRONT = `/* Site public : les conteneurs ajoutés par Gutenberg disparaiss
 @media (max-width:599px){.f2wp-collapse.navbar-collapse{flex-basis:auto;flex-grow:0}}
 @media (min-width:600px) and (max-width:991px){.f2wp-collapse.navbar-collapse{flex-basis:auto}.f2wp-collapse .a-navbar-nav .wp-block-navigation__container{flex-direction:row;gap:1rem}}
 `;
+
+/** Le menu mobile ouvert couvre la page : il reprend le fond et le texte de <body>, si le fond est une couleur unie. */
+function menuColors(root: postcss.Root): string {
+  let bg: string | undefined, text: string | undefined;
+  for (const tag of ["html", "body"]) root.each(r => {
+    if (r.type !== "rule" || !r.selectors.includes(tag)) return;
+    r.each(d => {
+      if (d.type !== "decl") return;
+      if (d.prop === "background" || d.prop === "background-color") bg = d.value;
+      if (d.prop === "color") text = d.value;
+    });
+  });
+  if (bg && (/url\(|gradient\(|^(transparent|none|inherit)$/.test(bg) || /\s/.test(bg.replace(/\(.*\)/, "")))) return "";
+  const vars = [bg && `--f2wp-menu-bg:${bg}`, text && `--f2wp-menu-text:${text}`].filter(Boolean);
+  return vars.length ? `body{${vars.join(";")}}\n` : "";
+}
 
 export function buildTheme(cfg: Config, site: IRSite, mapper: BlockMapper, media: MediaRegistry, pageMarkup: Map<string, string>): Files {
   const files: Files = new Map();
@@ -124,7 +141,7 @@ export function buildTheme(cfg: Config, site: IRSite, mapper: BlockMapper, media
   files.set("assets/css/base.css", base(reset)); // éditeur
   files.set("assets/css/base-front.css", `@layer wp-blocks,f2wp-base;\n@layer f2wp-base{\n${base(reset)}}\n${NATIVE_LINKS}`);
   files.set("assets/css/site.css", css + "\n" + mapper.classes.extraCss() + "\n");
-  files.set("assets/css/front.css", FRONT);
+  files.set("assets/css/front.css", menuColors(root) + FRONT);
   for (const f of media.files) files.set(`assets/media/${f.name}`, fs.readFileSync(f.source));
 
   files.set("theme.json", JSON.stringify({

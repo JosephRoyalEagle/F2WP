@@ -167,3 +167,13 @@ test("espaces du JSX, comme React", () => {
   assert.equal(jsxText(" à "), " à ");
   assert.equal(jsxText("\n  "), "");
 });
+
+test("carte cliquable : la règle « a » du site ne recolore pas son titre", async () => {
+  const r = await compile(path.join(import.meta.dirname, "../examples/react"));
+  assert.match(String(r.theme!.get("assets/css/base.css")), /\.f2wp-cover\{[^}]*color:inherit!important/);
+});
+
+test("menu mobile ouvert : fond et texte de la page", async () => {
+  const r = await compile(path.join(import.meta.dirname, "../examples/react"));
+  assert.match(String(r.theme!.get("assets/css/front.css")), /^body\{--f2wp-menu-bg:var\(--color-paper\);--f2wp-menu-text:var\(--color-ink\)\}/);
+});
