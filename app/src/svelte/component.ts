@@ -5,6 +5,7 @@ import type * as t from "@babel/types";
 import { babelParse } from "@vue/compiler-sfc";
 import { parse, type AST } from "svelte/compiler";
 import type { Diagnostics } from "../diagnostics.ts";
+import { hasChannel, replacedByForm } from "../forms.ts";
 import { bind, Closure, declare, evaluate, execute, hoist, Native, NotStatic, parseExpression, Scope, type Host } from "../frontend/evaluate.ts";
 import { classes, hasSlot, kebab, resolveAssets } from "../frontend/html.ts";
 import { ComponentRef, type Project } from "../frontend/modules.ts";
@@ -39,6 +40,8 @@ export class SvelteRenderer {
   private parts = new PartNames();
   private cache = new Map<string, Component>();
   private depth = 0;
+  /** Dans un formulaire dont le thème assure l'envoi. */
+  private form = false;
   private ids = 0;
   private project: Project; private diag: Diagnostics;
   constructor(project: Project, diag: Diagnostics, styles: Styles) { this.project = project; this.diag = diag; this.styles = styles; this.visit(NO_PATH); }
@@ -312,12 +315,13 @@ export class SvelteRenderer {
   }
 
   private attributes(list: Attr[], ctx: Ctx, scope: Scope, element: boolean): Record<string, unknown> {
+    const names = list.map(a => a.type === "Attribute" ? a.name : "");
     const out: Record<string, unknown> = {}, on: unknown[] = [], style: string[] = [];
-    const lost = (what: string, n: Range) => this.diag.add("warning", "INTERACTION", `L'interaction ${what} n'est pas convertie.`, this.at(ctx, n), "Menu mobile : <nav>. FAQ : <details>. Le reste : CSS, ou bloc WordPress ajouté après import.");
+    const lost = (what: string, n: Range, event: string) => this.form && replacedByForm(event, names) ? undefined : this.diag.add("warning", "INTERACTION", `L'interaction ${what} n'est pas convertie.`, this.at(ctx, n), "Menu mobile : <nav>. FAQ : <details>. Le reste : CSS, ou bloc WordPress ajouté après import.");
     for (const a of list) switch (a.type) {
       case "Attribute":
         if (/^on[a-z]/.test(a.name)) { // gestionnaire : jamais appelé
-          if (element) lost(a.name, a); else out[a.name] = noop;
+          if (element) lost(a.name, a, a.name.slice(2)); else out[a.name] = noop;
         } else out[a.name] = this.value(a.value, ctx, scope);
         break;
       case "SpreadAttribute": { const v = this.eval(ctx, a.expression, scope); if (v && typeof v === "object") Object.assign(out, v); break; }
@@ -327,10 +331,10 @@ export class SvelteRenderer {
         if (v !== null && v !== undefined && v !== "" && v !== false) style.push(`${a.name}:${String(v)}${a.modifiers.includes("important") ? "!important" : ""}`);
         break;
       }
-      case "OnDirective": if (element) lost(`on:${a.name}`, a); break;
+      case "OnDirective": if (element) lost(`on:${a.name}`, a, a.name); break;
       case "BindDirective":
         if (!element) { try { out[a.name] = evaluate(parseExpression(this.code(ctx, a.expression as unknown as Range)), scope); } catch { /* valeur initiale inconnue : la prop garde son défaut */ } }
-        else if (/^(value|checked|group|open)$/.test(a.name)) lost(`bind:${a.name}`, a);
+        else if (/^(value|checked|group|open)$/.test(a.name)) lost(`bind:${a.name}`, a, "model");
         break;
       default: break; // use:, transition:, animate:, let:, {@attach} : sans effet sur le rendu initial
     }
@@ -376,6 +380,12 @@ export class SvelteRenderer {
   }
 
   private element(tag: string, n: AST.RegularElement | AST.SvelteElement, ctx: Ctx, scope: Scope, pre: boolean): IRNode[] {
+    const before = this.form;
+    if (tag === "form") this.form = hasChannel(n.attributes.map(a => a.type === "Attribute" ? a.name : ""));
+    try { return this.tag(tag, n, ctx, scope, pre); } finally { this.form = before; }
+  }
+
+  private tag(tag: string, n: AST.RegularElement | AST.SvelteElement, ctx: Ctx, scope: Scope, pre: boolean): IRNode[] {
     const loc = this.at(ctx, n), enhanced = tag === "enhanced:img";
     if (tag === "script") { this.diag.add("warning", "INTERACTION", "<script> n'est pas exporté.", loc); return []; }
     const el: IRElement = { type: "element", tag: enhanced ? "img" : tag, attrs: {}, children: [], loc };

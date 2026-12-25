@@ -159,7 +159,8 @@ La configuration Tailwind est lue sans être exécutée : elle doit exporter un 
 | `img`, `figure` | Image, liée à la médiathèque |
 | `ul`, `ol`, `blockquote`, `details`, `table`, `pre`, `hr` | Liste, Citation, Détails, Tableau, Code, Séparateur |
 | `a` entourant une carte | Groupe dont le lien couvre toute la surface |
-| `svg` en ligne, `form`, `video`, `iframe` | HTML personnalisé (avertissement) |
+| `form` avec `data-f2wp-whatsapp` ou `data-f2wp-email` | HTML personnalisé, avec le script d'envoi du thème |
+| `svg` en ligne, autre `form`, `video`, `iframe` | HTML personnalisé (avertissement) |
 | Variables de couleur et de police dans `:root` | Palette et polices de l'éditeur de site |
 
 ## Recommandé
@@ -172,6 +173,39 @@ La configuration Tailwind est lue sans être exécutée : elle doit exporter un 
 - Espacer les éléments avec `gap` ou des marges : WordPress peut ajouter une espace entre deux images ou boutons en ligne.
 - Styler par classes ; éviter les sélecteurs qui dépendent d'une imbrication exacte (`a > b > c`).
 
+## Formulaires
+
+Sans serveur, un formulaire peut ouvrir WhatsApp ou la messagerie du visiteur avec le message déjà rédigé. Indiquer le destinataire sur `<form>`, de la même façon avec React, Vue et Svelte :
+
+```jsx
+<form data-f2wp-whatsapp="2250700000000" onSubmit={envoyer}>
+  <label htmlFor="nom">Votre nom</label>
+  <input id="nom" name="nom" required minLength={2} />
+  <label htmlFor="email">E-mail</label>
+  <input id="email" name="email" type="email" required />
+  <label htmlFor="message">Message</label>
+  <textarea id="message" name="message" required maxLength={1200} />
+
+  <button type="submit">Envoyer par WhatsApp</button>
+  <button type="button" data-f2wp-email="contact@exemple.com" onClick={envoyerParEmail}>Par e-mail</button>
+</form>
+```
+
+Le code du projet (`onSubmit`, `v-model`, `bind:value`…) sert au site d'origine. Dans WordPress, un script du thème le remplace : il vérifie les champs, réunit les réponses et ouvre le message. Le visiteur appuie lui-même sur Envoyer.
+
+| Sujet | Règle |
+|---|---|
+| `data-f2wp-whatsapp` | numéro avec l'indicatif du pays ; espaces et `+` acceptés |
+| `data-f2wp-email` | une seule adresse |
+| Deux envois possibles | un destinataire sur `<form>`, l'autre sur un `<button type="button">` du même formulaire |
+| Message | une ligne « étiquette : réponse » par champ rempli. L'étiquette vient de `<label>`, sinon de `aria-label`, `placeholder` ou `name` |
+| Objet de l'e-mail | champ nommé `objet`, `sujet` ou `subject`, sinon le titre de la page |
+| Vérification | attributs HTML seulement : `required`, `type`, `minLength`, `maxLength`, `pattern`. Les règles et messages d'erreur écrits en JavaScript ne sont pas repris |
+| Bouton d'envoi | ne pas le désactiver au chargement (`disabled`) |
+| Non transmis | champs `file`, `password` et `hidden` ; écran de confirmation du projet |
+
+Si `<form>` est dans un composant, l'attribut doit arriver jusqu'à la balise `<form>`. Un formulaire sans destinataire garde son apparence mais n'envoie rien (avertissement) : le remplacer dans WordPress par une extension de formulaire.
+
 ## Interactions
 
-`@click`, `onClick`, `onclick`, `v-model`, `bind:` et les changements d'état ne sont pas convertis. Le site est exporté **dans son état initial** : ce qui est masqué au chargement n'est pas exporté. Les formulaires gardent leur apparence mais n'envoient rien ; les remplacer dans WordPress par une extension de formulaire.
+`@click`, `onClick`, `onclick`, `v-model`, `bind:` et les changements d'état ne sont pas convertis. Le site est exporté **dans son état initial** : ce qui est masqué au chargement n'est pas exporté. Exception : les [formulaires](#formulaires) envoyés par WhatsApp ou par e-mail.

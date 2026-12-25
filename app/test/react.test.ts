@@ -195,3 +195,30 @@ test("aperçu du thème : capture du projet, sinon première grande photo", asyn
   fs.writeFileSync(path.join(root, "src/App.tsx"), app.replace("a.svg", "a.png"));
   assert.deepEqual(shot(await compile(root)), ["screenshot.png"]);
 });
+
+test("formulaires WhatsApp et e-mail : destinataires, script d'envoi et avertissements", async () => {
+  const app = (form: string) => `import { useId, useState } from "react";
+    const company = { whatsapp: "+225 07 00 00 00 00", email: "contact@exemple.com" };
+    function Field({ label, ...rest }) { const id = useId(); return <div><label htmlFor={id}>{label}</label><input id={id} {...rest} /></div>; }
+    export default function App() { const [v, setV] = useState({ name: "" }); return <main>${form}</main>; }`;
+  const ok = await react(app(`<form className="f" noValidate data-f2wp-whatsapp={company.whatsapp} onSubmit={e => e.preventDefault()}>
+    <Field label="Nom" name="name" required value={v.name} onChange={e => setV({ name: e.target.value })} />
+    <button type="submit">WhatsApp</button><button type="button" data-f2wp-email={company.email} onClick={() => {}}>E-mail</button></form>`));
+  assert.deepEqual(ok.diagnostics.items.map(d => [d.severity, d.code]), [["info", "FORM_SENT"]]);
+  assert.match(home(ok), /<form class="f" novalidate="" data-f2wp-whatsapp="2250700000000">/);
+  assert.match(home(ok), /<button type="button" data-f2wp-email="contact@exemple.com">/);
+  assert.match(String(ok.theme!.get("assets/js/forms.js")), /wa\.me/);
+  assert.match(String(ok.theme!.get("functions.php")), /wp_enqueue_script\( 't-forms'/);
+
+  const plain = await react(app(`<form onSubmit={() => {}}><input name="a" /></form>`));
+  assert.ok(has(plain, "INTERACTION")); assert.ok(has(plain, "RAW_HTML"));
+  assert.equal(plain.theme!.has("assets/js/forms.js"), false);
+  assert.doesNotMatch(String(plain.theme!.get("functions.php")), /wp_enqueue_script\(/);
+
+  const lost = await react(app(`<form data-f2wp-email="a@b.fr"><input /><input type="file" name="cv" /><button type="button" onClick={() => {}}>Copier</button><button disabled>Envoyer</button></form>`));
+  assert.equal(lost.diagnostics.items.filter(d => d.code === "FORM_FIELD").length, 3);
+  assert.equal(lost.diagnostics.items.filter(d => d.code === "INTERACTION").length, 1);
+
+  for (const bad of ['<form data-f2wp-whatsapp="07 00"></form>', '<form data-f2wp-email="a@b.fr?bcc=x@y.fr"></form>', '<form data-f2wp-email="a@b.fr" data-f2wp-whatsapp="2250700000000"></form>', '<div data-f2wp-email="a@b.fr">x</div>', '<form><button data-f2wp-email="a@b.fr">x</button></form>'])
+    assert.equal(has(await react(app(bad)), "FORM_RECIPIENT")?.severity, "error", bad);
+});

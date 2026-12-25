@@ -29,6 +29,8 @@ Projet Svelte ─► src/svelte ─┘                               └─► t
 16. **L'interface est une extension VS Code**, pas une application séparée : ses utilisateurs sont des développeurs, et les écarts au Standard se corrigent dans le code.
 17. **L'extension embarque le moteur compilé** (`extension/build.mjs`), sans dépendance à installer. Il tourne dans un fil séparé, remplacé s'il se bloque. Un test compare ses exports à ceux de `app/src`.
 
+18. **Les formulaires WhatsApp et e-mail sont déclarés, pas devinés.** Reconnaître l'envoi dans le code du projet demanderait de l'exécuter. Un attribut donne le destinataire ; `src/forms.ts` le vérifie sur l'IR et le thème fournit son propre script (`wordpress/form-script.ts`), ajouté seulement si un formulaire l'utilise.
+
 ## Ajouter un framework
 
 Écrire un adaptateur qui renvoie un `IRSite` (HTML statique résolu, styles, pages), en réutilisant `src/frontend`. Étapes dans [AGENTS.md](../../AGENTS.md).

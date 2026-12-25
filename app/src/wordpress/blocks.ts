@@ -1,4 +1,5 @@
 /** IR → blocs Gutenberg natifs. Le balisage doit être exactement celui que produit l'éditeur. */
+import { hasChannel } from "../forms.ts";
 import { ASSET, isElement, type IRElement, type IRNode } from "../ir.ts";
 import type { Diagnostics } from "../diagnostics.ts";
 import type { Config } from "../config.ts";
@@ -108,7 +109,8 @@ export class BlockMapper {
         return block("code", { className }, `<pre${id} class="${escAttr(cls("wp-block-code", className))}"><code>${this.inline(only[0].children, true)}</code></pre>`);
       return block("preformatted", { className }, `<pre${id} class="${escAttr(cls("wp-block-preformatted", className))}">${this.inline(children, true)}</pre>`);
     }
-    if (RAW.has(tag)) return this.raw(e, tag === "form" ? "Formulaire (sans envoi : aucun backend)" : `<${tag}>`);
+    if (tag === "form" && hasChannel(Object.keys(e.attrs))) return block("html", {}, this.html(e)); // signalé par forms.ts
+    if (RAW.has(tag)) return this.raw(e, tag === "form" ? "Formulaire sans envoi (voir « Formulaires » dans le Standard)" : `<${tag}>`);
 
     const nav = tag === "nav" || this.inNav ? this.navItems(e) : undefined;
     if (nav) return this.navigation(e, nav);

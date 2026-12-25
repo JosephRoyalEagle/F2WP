@@ -5,6 +5,7 @@ import { babelParse, compileStyle, parse as parseSFC, type SFCDescriptor } from 
 import { NodeTypes, type DirectiveNode, type ElementNode, type TemplateChildNode } from "@vue/compiler-dom";
 import { isElement, type IRElement, type IRNode } from "../ir.ts";
 import type { Diagnostics } from "../diagnostics.ts";
+import { hasChannel, replacedByForm } from "../forms.ts";
 import { bind, declare, evaluate, parseExpression, Scope } from "../frontend/evaluate.ts";
 import { ComponentRef, type Project } from "../frontend/modules.ts";
 import { camel, classes, hasSlot, kebab, resolveAssets } from "../frontend/html.ts";
@@ -27,6 +28,8 @@ export class Renderer {
   private cache = new Map<string, Component>();
   readonly scopeNames = new Set<string>();
   private depth = 0;
+  /** Dans un formulaire dont le thème assure l'envoi. */
+  private form = false;
   private project: Project;
   private diag: Diagnostics;
   constructor(project: Project, diag: Diagnostics) { this.project = project; this.diag = diag; this.styles = new Styles(project, diag); }
@@ -227,6 +230,12 @@ export class Renderer {
   }
 
   private element(n: ElementNode, ctx: Ctx, scope: Scope): IRNode[] {
+    const before = this.form, names = n.props.map(p => p.type === NodeTypes.ATTRIBUTE ? p.name : p.name === "bind" && p.arg ? arg(p) : "");
+    if (n.tag === "form") this.form = hasChannel(names);
+    try { return this.node(n, ctx, scope, names); } finally { this.form = before; }
+  }
+
+  private node(n: ElementNode, ctx: Ctx, scope: Scope, names: string[]): IRNode[] {
     const at = this.at(ctx, n);
     const attrs: Record<string, unknown> = {};
     let hidden = false, html: unknown, text: unknown;
@@ -246,8 +255,8 @@ export class Renderer {
         case "show": hidden = !this.eval(exp(p), ctx, scope, n); break;
         case "html": html = this.eval(exp(p), ctx, scope, n); break;
         case "text": text = this.eval(exp(p), ctx, scope, n); break;
-        case "on": this.diag.add("warning", "INTERACTION", `L'interaction @${arg(p)} n'est pas convertie.`, at, "Menu mobile : <nav>. FAQ : <details>. Le reste : CSS, ou bloc WordPress ajouté après import."); break;
-        case "model": this.diag.add("warning", "INTERACTION", "v-model n'est pas converti.", at); break;
+        case "on": if (!this.form || !replacedByForm(arg(p), names)) this.diag.add("warning", "INTERACTION", `L'interaction @${arg(p)} n'est pas convertie.`, at, "Menu mobile : <nav>. FAQ : <details>. Le reste : CSS, ou bloc WordPress ajouté après import."); break;
+        case "model": if (!this.form) this.diag.add("warning", "INTERACTION", "v-model n'est pas converti.", at); break;
         case "if": case "else-if": case "else": case "for": case "slot": case "once": case "memo": case "cloak": case "pre": break;
         default: this.diag.add("warning", "DIRECTIVE", `La directive v-${p.name} est ignorée.`, at);
       }

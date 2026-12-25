@@ -148,3 +148,11 @@ test("styles isolés : :global, imbrication, animations, pseudo-éléments", () 
   assert.match(s(".a{&:hover{x:1} h2{y:1}}"), /\.a\.s:hover *\{x:1\} *\.a h2\.s *\{y:1\}/);
   assert.match(s("@keyframes t{to{x:1}} @keyframes -global-u{to{x:1}} .a{animation:t 1s, u 2s}"), /@keyframes s-t.*@keyframes u.*animation:s-t 1s, u 2s/);
 });
+
+test("formulaire e-mail : bind: et onsubmit remplacés par le script du thème", async () => {
+  const r = await kit({ "src/routes/+page.svelte": `<script>let name = $state("");</script>
+<main><form data-f2wp-email="a@b.fr" onsubmit={() => {}}><label>Nom<input bind:value={name} name="name" /></label><button onclick={() => {}} type="button">Copier</button><button>Envoyer</button></form></main>` });
+  assert.deepEqual(r.diagnostics.items.map(d => d.code).sort(), ["FORM_SENT", "INTERACTION"]);
+  assert.match(page(r), /data-f2wp-email="a@b.fr"/);
+  assert.ok(r.theme!.has("assets/js/forms.js"));
+});

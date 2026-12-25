@@ -1,6 +1,7 @@
 /** Rend l'arbre React dans son état initial, en HTML statique (IR). */
 import path from "node:path";
 import type { Diagnostics } from "../diagnostics.ts";
+import { hasChannel, replacedByForm } from "../forms.ts";
 import { Closure, invoke, Loaded, Native, NotStatic } from "../frontend/evaluate.ts";
 import { classes, hasSlot, kebab, resolveAssets } from "../frontend/html.ts";
 import type { Project } from "../frontend/modules.ts";
@@ -32,6 +33,8 @@ export class ReactRenderer {
   private parts = new PartNames();
   private head: { title?: string; description?: string } = {};
   private depth = 0;
+  /** Dans un formulaire dont le thème assure l'envoi. */
+  private form = false;
   private svg = false;
   private project: Project; private diag: Diagnostics; private styles: Styles;
   constructor(project: Project, diag: Diagnostics, styles: Styles) { this.project = project; this.diag = diag; this.styles = styles; }
@@ -77,6 +80,12 @@ export class ReactRenderer {
   }
 
   html(tag: string, props: Props, children: unknown, n: JsxNode): IRNode[] {
+    const before = this.form;
+    if (tag === "form") this.form = hasChannel(Object.keys(props));
+    try { return this.tag(tag, props, children, n); } finally { this.form = before; }
+  }
+
+  private tag(tag: string, props: Props, children: unknown, n: JsxNode): IRNode[] {
     const loc = n.loc;
     if (!this.svg) {
       if (tag === "title") { this.head.title = text(this.render(children)); return []; }
@@ -89,7 +98,7 @@ export class ReactRenderer {
     const wasSvg = this.svg;
     this.svg = wasSvg || tag === "svg";
     try {
-      for (const [k, v] of Object.entries(props)) this.attr(el, k, v);
+      for (const [k, v] of Object.entries(props)) this.attr(el, k, v, props);
       resolveAssets(el, v => this.project.resolve(v.startsWith("/") ? v : "/" + v.replace(/^\.\//, ""), loc.file), this.diag, "Importer l'image dans le script, ou la placer dans public/ et écrire son chemin depuis « / ».");
       const raw = props.dangerouslySetInnerHTML as { __html?: unknown } | undefined;
       if (raw) el.children = [{ type: "raw", html: String(raw.__html ?? ""), loc }];
@@ -99,9 +108,9 @@ export class ReactRenderer {
     return [el];
   }
 
-  private attr(el: IRElement, k: string, v: unknown) {
+  private attr(el: IRElement, k: string, v: unknown, props: Props) {
     if (v === undefined || v === null || DROP.has(k)) return;
-    if (/^on[A-Z]/.test(k)) { this.diag.add("warning", "INTERACTION", `L'interaction ${k} n'est pas convertie.`, el.loc, "Menu mobile : <nav>. FAQ : <details>. Le reste : CSS, ou bloc WordPress ajouté après import."); return; }
+    if (/^on[A-Z]/.test(k)) { if (!this.form || !replacedByForm(k.slice(2).toLowerCase(), Object.keys(props))) this.diag.add("warning", "INTERACTION", `L'interaction ${k} n'est pas convertie.`, el.loc, "Menu mobile : <nav>. FAQ : <details>. Le reste : CSS, ou bloc WordPress ajouté après import."); return; }
     if (v instanceof Closure || v instanceof Native) return;
     if (k === "className" || k === "class") { const c = classes(v); if (c) el.attrs.class = c; return; }
     if (k === "style") { const s = styleText(v); if (s) el.attrs.style = s; return; }

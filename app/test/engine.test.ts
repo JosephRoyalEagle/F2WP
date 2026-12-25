@@ -136,3 +136,10 @@ test("les couches CSS sont aplaties dans leur ordre déclaré", () => {
   const css = flattenLayers(postcss.parse("@layer a, b; .x{c:1} @layer b{.b{c:1}} @layer a{.a{c:1}}")).toString().replace(/\s+/g, "");
   assert.equal(css, ".a{c:1}.b{c:1}.x{c:1}");
 });
+
+test("formulaire WhatsApp : v-model et @submit remplacés par le script du thème", async () => {
+  const r = await compile(project(`<script setup>import { ref } from "vue"; const name = ref(""), to = "+33 6 00 00 00 00";</script>
+<template><main><form :data-f2wp-whatsapp="to" @submit.prevent="send"><label>Nom<input v-model="name" name="name" required></label><button @click="copy" type="button">Copier</button><button>Envoyer</button></form></main></template>`));
+  assert.deepEqual(r.diagnostics.items.map(d => d.code).sort(), ["FORM_SENT", "INTERACTION"]);
+  assert.match(r.pages!.get("/")!, /data-f2wp-whatsapp="33600000000"/);
+});

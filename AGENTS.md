@@ -42,6 +42,7 @@ app/src/
   cli.ts, build.ts        commande ; compile(), point d'entrée unique du moteur
   config.ts               f2wp.config.json et détection du framework
   ir.ts                   IRSite : contrat entre adaptateurs et générateur
+  forms.ts                formulaires WhatsApp et e-mail, sur l'IR
   bootstrap.ts            composants Bootstrap → HTML natif, sur l'IR
   frontend/               commun aux adaptateurs
     evaluate.ts           interpréteur statique de JavaScript

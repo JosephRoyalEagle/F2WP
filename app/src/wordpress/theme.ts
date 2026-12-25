@@ -3,6 +3,7 @@ import postcss from "postcss";
 import type { Config } from "../config.ts";
 import { ASSET, type IRSite } from "../ir.ts";
 import { block, type BlockMapper } from "./blocks.ts";
+import { FORM_SCRIPT } from "./form-script.ts";
 import type { MediaRegistry } from "./media.ts";
 
 export type Files = Map<string, Buffer | string>;
@@ -102,7 +103,7 @@ function menuColors(root: postcss.Root): string {
   return vars.length ? `body{${vars.join(";")}}\n` : "";
 }
 
-export function buildTheme(cfg: Config, site: IRSite, mapper: BlockMapper, media: MediaRegistry, pageMarkup: Map<string, string>): Files {
+export function buildTheme(cfg: Config, site: IRSite, mapper: BlockMapper, media: MediaRegistry, pageMarkup: Map<string, string>, forms = false): Files {
   const files: Files = new Map();
   const wrap = (slot: string) => { mapper.slot = slot; return mapper.map(site.shell); };
   const content = block("post-content", { className: "f2wp-c" });
@@ -142,6 +143,7 @@ export function buildTheme(cfg: Config, site: IRSite, mapper: BlockMapper, media
   files.set("assets/css/base-front.css", `@layer wp-blocks,f2wp-base;\n@layer f2wp-base{\n${base(reset)}}\n${NATIVE_LINKS}`);
   files.set("assets/css/site.css", css + "\n" + mapper.classes.extraCss() + "\n");
   files.set("assets/css/front.css", menuColors(root) + FRONT);
+  if (forms) files.set("assets/js/forms.js", FORM_SCRIPT);
   for (const f of media.files) files.set(`assets/media/${f.name}`, fs.readFileSync(f.source));
 
   files.set("theme.json", JSON.stringify({
@@ -210,7 +212,9 @@ ${site.externalStyles.map((u, i) => `	wp_enqueue_style( ${php(`${cfg.slug}-ext-$
 		$file = "assets/css/$name.css";
 		wp_enqueue_style( ${php(cfg.slug + "-")} . $name, get_theme_file_uri( $file ), $deps, (string) filemtime( get_theme_file_path( $file ) ) );
 	}
-}, 20 );
+${forms ? `	$script = 'assets/js/forms.js';
+	wp_enqueue_script( ${php(cfg.slug + "-forms")}, get_theme_file_uri( $script ), array(), (string) filemtime( get_theme_file_path( $script ) ), array( 'strategy' => 'defer' ) );
+` : ""}}, 20 );
 
 // WordPress recopie les classes du menu sur sa liste interne : les styles s'appliqueraient deux fois.
 add_filter( 'render_block_core/navigation', function ( $html ) {
