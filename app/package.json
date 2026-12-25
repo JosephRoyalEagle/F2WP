@@ -1,6 +1,6 @@
 {
   "name": "f2wp",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "license": "MIT",
   "private": true,
   "description": "Compile un site Vue, React ou Svelte en site WordPress natif (Gutenberg), importable avec All-in-One WP Migration",
