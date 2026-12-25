@@ -76,3 +76,7 @@ Le framework est reconnu d'après `package.json`. Lancer ensuite `check` sur le 
 - [Standard F2WP](app/docs/STANDARD.md) : les règles à suivre pour écrire un site convertible.
 - [Architecture](app/docs/ARCHITECTURE.md) : le fonctionnement interne et les décisions.
 - [AGENTS.md](AGENTS.md) : le guide pour modifier F2WP, agents de code compris.
+
+## Licence
+
+[MIT](LICENSE).
