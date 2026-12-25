@@ -1,7 +1,7 @@
 # Standard F2WP 1.0
 
 Règles à suivre pour qu'un site Vue 3, React ou Svelte devienne un site WordPress modifiable dans Gutenberg.
-Vérification : `npm run f2wp -- check <projet>`. Une **erreur** bloque l'export ; un **avertissement** signale un contenu moins modifiable ou une interaction perdue.
+Vérification : l'extension VS Code, ou `npm run f2wp -- check <projet>`. Une **erreur** bloque l'export ; un **avertissement** signale un contenu moins modifiable ou une interaction perdue.
 
 ## Le principe
 

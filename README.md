@@ -14,7 +14,21 @@ Projet Vue, React ou Svelte  ──►  F2WP  ─┬─►  site.wpress   (site 
 
 En contrepartie, le projet doit suivre le [Standard F2WP](app/docs/STANDARD.md). F2WP signale chaque écart avec le fichier et la ligne.
 
-## Démarrer
+## Extension VS Code
+
+L'extension vérifie le projet à chaque enregistrement, souligne les écarts dans le code et exporte le site en un clic. Elle n'est pas encore publiée ; pour la construire et l'installer :
+
+```bash
+(cd app && npm install)
+cd extension
+npm install
+npm run package
+code --install-extension dist/f2wp.vsix
+```
+
+Ouvrir ensuite son projet dans VS Code et cliquer sur l'icône F2WP. Détails : [extension/README.md](extension/README.md).
+
+## Ligne de commande
 
 Il faut Node.js 22.18 ou plus récent.
 
@@ -38,7 +52,7 @@ Le thème `.zip` s'installe seul depuis **Apparence → Thèmes**. Il ne crée p
 
 ## Convertir son projet
 
-Ajouter `f2wp.config.json` à la racine du projet :
+L'extension crée ce fichier avec **Préparer ce projet**. En ligne de commande, ajouter `f2wp.config.json` à la racine du projet :
 
 ```json
 { "standard": "1.0", "name": "Atelier Lumen", "slug": "atelier-lumen", "description": "Studio d'architecture" }

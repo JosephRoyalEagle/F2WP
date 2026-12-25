@@ -1,0 +1,20 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Configuration F2WP",
+  "type": "object",
+  "required": ["standard", "name", "slug"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "standard": { "const": "1.0", "description": "Version du Standard F2WP." },
+    "name": { "type": "string", "minLength": 1, "description": "Nom du site dans WordPress." },
+    "slug": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$", "description": "Identifiant du thème et des fichiers exportés : minuscules, chiffres et tirets." },
+    "description": { "type": "string", "description": "Slogan du site." },
+    "framework": { "enum": ["vue", "react", "svelte"], "description": "Reconnu d'après package.json ; à indiquer seulement en cas d'erreur." },
+    "entry": { "type": "string", "description": "Fichier d'entrée. Par défaut : src/main.ts, ou l'équivalent trouvé." },
+    "app": { "type": "string", "default": "src/App.vue", "description": "Vue seulement : composant racine." },
+    "router": { "type": "string", "default": "src/router/index.ts", "description": "Vue seulement : fichier des routes." },
+    "pages": { "type": "string", "default": "src/pages", "description": "Vue seulement : dossier des pages." },
+    "mobileMenu": { "enum": ["mobile", "never"], "default": "mobile", "description": "Menu sur téléphone : bouton natif WordPress (mobile) ou menu toujours visible (never)." }
+  }
+}

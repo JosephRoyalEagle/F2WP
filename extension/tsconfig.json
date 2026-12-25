@@ -1,0 +1,5 @@
+{
+  "extends": "../app/tsconfig.json",
+  "compilerOptions": { "module": "ESNext", "moduleResolution": "Bundler", "types": ["node", "vscode"], "typeRoots": ["./node_modules/@types"] },
+  "include": ["src", "test/*.ts"]
+}

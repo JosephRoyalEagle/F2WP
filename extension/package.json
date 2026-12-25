@@ -1,0 +1,60 @@
+{
+  "name": "f2wp",
+  "displayName": "F2WP : Vue, React et Svelte vers WordPress",
+  "description": "Vérifie et convertit un site Vue, React ou Svelte en site WordPress natif (Gutenberg), importable avec All-in-One WP Migration",
+  "version": "0.1.0",
+  "publisher": "JosephRoyalEagle",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "repository": { "type": "git", "url": "https://github.com/JosephRoyalEagle/F2WP.git", "directory": "extension" },
+  "icon": "media/icon.png",
+  "categories": ["Linters", "Other"],
+  "keywords": ["wordpress", "gutenberg", "vue", "react", "svelte"],
+  "engines": { "vscode": "^1.101.0" },
+  "main": "./dist/extension.cjs",
+  "extensionKind": ["workspace"],
+  "activationEvents": ["workspaceContains:**/f2wp.config.json"],
+  "capabilities": {
+    "virtualWorkspaces": { "supported": false, "description": "F2WP lit les fichiers du projet sur le disque." },
+    "untrustedWorkspaces": { "supported": "limited", "description": "La vérification fonctionne : le code du projet n'est jamais exécuté. L'export demande un espace de travail approuvé.", "restrictedConfigurations": ["f2wp.outputFolder"] }
+  },
+  "contributes": {
+    "commands": [
+      { "command": "f2wp.export", "title": "Exporter vers WordPress", "category": "F2WP", "icon": "$(cloud-download)", "enablement": "isWorkspaceTrusted" },
+      { "command": "f2wp.check", "title": "Vérifier le projet", "category": "F2WP", "icon": "$(checklist)" },
+      { "command": "f2wp.init", "title": "Préparer ce projet", "category": "F2WP" },
+      { "command": "f2wp.standard", "title": "Ouvrir le Standard F2WP", "category": "F2WP", "icon": "$(book)" }
+    ],
+    "viewsContainers": { "activitybar": [{ "id": "f2wp", "title": "F2WP", "icon": "media/f2wp.svg" }] },
+    "views": { "f2wp": [{ "id": "f2wp.panel", "name": "Projet", "type": "webview", "icon": "media/f2wp.svg" }] },
+    "menus": {
+      "view/title": [
+        { "command": "f2wp.check", "when": "view == f2wp.panel", "group": "navigation@1" },
+        { "command": "f2wp.standard", "when": "view == f2wp.panel", "group": "navigation@2" }
+      ]
+    },
+    "configuration": {
+      "title": "F2WP",
+      "properties": {
+        "f2wp.checkOnSave": { "type": "boolean", "default": true, "description": "Vérifier le projet à chaque enregistrement d'un de ses fichiers." },
+        "f2wp.outputFolder": { "type": "string", "default": ".output", "scope": "resource", "description": "Dossier de l'export, relatif au projet ou absolu." }
+      }
+    },
+    "jsonValidation": [{ "fileMatch": "f2wp.config.json", "url": "./media/config.schema.json" }]
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node build.mjs && node --test test/*.test.ts",
+    "test:vscode": "node build.mjs && node test/vscode.mjs",
+    "package": "node build.mjs --minify && vsce package --no-dependencies --out dist/f2wp.vsix"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "@types/vscode": "1.101.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3"
+  }
+}

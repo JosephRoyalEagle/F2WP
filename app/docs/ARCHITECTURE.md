@@ -6,7 +6,7 @@ Projet React  ─► src/react  ─┼─► src/ir.ts ─► src/wordpress ─�
 Projet Svelte ─► src/svelte ─┘                               └─► thème.zip
 ```
 
-`compile()` dans `src/build.ts` est le seul point d'entrée : pas d'affichage, pas d'écriture. La ligne de commande l'utilise, la future application de bureau aussi.
+`compile()` dans `src/build.ts` est le seul point d'entrée : pas d'affichage, pas d'écriture. La ligne de commande et l'extension VS Code l'utilisent.
 
 ## Décisions
 
@@ -26,6 +26,8 @@ Projet Svelte ─► src/svelte ─┘                               └─► t
 13. **Svelte est lu par son compilateur officiel**, qui fournit seulement l'arbre du template. Scripts et styles en sont retirés avant l'analyse, puis lus par F2WP.
 14. **Lien actif avec SvelteKit** : l'état actif est une expression libre. La mise en page est donc rendue sans page, puis pour chaque page ; les classes qui diffèrent sur le lien de cette page donnent son style actif.
 15. **WordPress ne remplace pas les guillemets ni les apostrophes** (`run_wptexturize`) : le texte garde sa largeur et ses retours à la ligne d'origine.
+16. **L'interface est une extension VS Code**, pas une application séparée : ses utilisateurs sont des développeurs, et les écarts au Standard se corrigent dans le code.
+17. **L'extension embarque le moteur compilé** (`extension/build.mjs`), sans dépendance à installer. Il tourne dans un fil séparé, remplacé s'il se bloque. Un test compare ses exports à ceux de `app/src`.
 
 ## Ajouter un framework
 

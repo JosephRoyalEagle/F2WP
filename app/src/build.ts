@@ -17,7 +17,7 @@ import { writeWpress } from "./wordpress/wpress.ts";
 
 export interface Result { config?: Config; site?: IRSite; diagnostics: Diagnostics; theme?: Files; database?: string; pages?: Map<string, string>; wpress?: Buffer; zip?: Uint8Array; blocks: Record<string, number> }
 
-/** Point d'entrée unique du moteur : ni affichage, ni écriture. La future application l'appellera telle quelle. */
+/** Point d'entrée unique du moteur : ni affichage, ni écriture. La ligne de commande et l'extension VS Code l'appellent telle quelle. */
 export async function compile(root: string, opts: { force?: boolean; checkOnly?: boolean } = {}): Promise<Result> {
   const diagnostics = new Diagnostics(fs.existsSync(root) ? fs.realpathSync(root) : root);
   const res: Result = { diagnostics, blocks: {} };

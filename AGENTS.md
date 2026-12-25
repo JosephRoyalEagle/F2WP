@@ -4,7 +4,7 @@ Guide pour travailler sur le code de F2WP. Présentation du produit : [README.md
 
 ## Repères
 
-- Le code est dans `app/`.
+- Le moteur est dans `app/`, l'extension VS Code dans `extension/`.
 - TypeScript exécuté directement par Node (≥ 22.18), sans étape de build.
 - L'interface, les messages, les commentaires et la documentation sont en français.
 
@@ -22,6 +22,16 @@ npm run f2wp -- build <projet> --out .output/<nom>
 ```
 
 `npm test` et `npm run typecheck` doivent passer avant de considérer une modification comme terminée.
+
+Extension, à lancer depuis `extension/` (après `npm install` dans `app/` aussi) :
+
+```bash
+npm install
+npm test                      # moteur embarqué comparé à app/src, fonctions pures
+npm run typecheck
+npm run test:vscode           # ouvre une fenêtre du VS Code installé, avec un profil vide
+npm run package               # dist/f2wp.vsix
+```
 
 ## Structure
 
@@ -49,6 +59,12 @@ app/src/
   wordpress/              IR → blocs, thème, base de données, .wpress
 app/test/                 engine.test.ts (moteur, Vue), react.test.ts, svelte.test.ts, fixtures/
 app/examples/             sites de démonstration, utilisés par les tests
+extension/
+  build.mjs               compile l'extension et le moteur dans dist/
+  src/extension.ts        commandes, diagnostics, export
+  src/engine.ts worker.ts moteur dans un fil séparé ; messages dans protocol.ts
+  src/panel.ts media/     panneau latéral
+  src/project.ts          fonctions sans VS Code, testées seules
 ```
 
 ## Règles à ne pas casser
@@ -77,6 +93,7 @@ app/examples/             sites de démonstration, utilisés par les tests
 - **Menus** : WordPress réunit sur un même `<li>` ses classes et celles du lien. Les classes du `<li>` se déclarent avec `ClassMap.item()`.
 - **Zones partagées** : dans la coquille du site, chaque composant devient un élément de modèle, sauf s'il contient la page.
 - L'évaluateur est partagé : les comportements propres à React et Svelte passent par `scope.host`. Relancer les tests de tous les adaptateurs.
+- **Extension** : si le moteur lit un nouveau fichier d'une dépendance, `extension/build.mjs` doit le copier. Un champ ajouté à `f2wp.config.json` se déclare aussi dans `extension/media/config.schema.json`.
 
 ## Vérifier dans WordPress
 
