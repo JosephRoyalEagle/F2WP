@@ -1,0 +1,38 @@
+# Un tag « vX.Y.Z » poussé sur le dépôt teste F2WP, construit l'extension et publie la Release.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Le tag correspond à la version de l'extension
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./extension/package.json').version")"
+      - run: npm ci
+        working-directory: app
+      - run: npm ci
+        working-directory: extension
+      - run: npm install --no-package-lock
+        working-directory: app/examples/bootstrap
+      - run: npm run typecheck && npm test
+        working-directory: app
+      - run: npm run typecheck && npm test && npm run package
+        working-directory: extension
+      - name: Publier
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'FIN'
+          Extension VS Code qui convertit un site Vue 3, React ou Svelte en site WordPress.
+
+          **Installation** : télécharger `f2wp.vsix` ci-dessous. Dans VS Code, ouvrir **Extensions**, puis le menu **…** → **Installer à partir d'un VSIX…**.
+          FIN
+          gh release create "$GITHUB_REF_NAME" extension/dist/f2wp.vsix --verify-tag --title "F2WP ${GITHUB_REF_NAME#v}" --notes-file notes.md

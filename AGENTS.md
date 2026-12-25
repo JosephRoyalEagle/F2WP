@@ -33,6 +33,8 @@ npm run test:vscode           # ouvre une fenêtre du VS Code installé, avec un
 npm run package               # dist/f2wp.vsix
 ```
 
+Publier une version : changer `version` dans `extension/package.json`, committer, puis pousser le tag `vX.Y.Z` correspondant. `.github/workflows/release.yml` teste, construit et publie `f2wp.vsix`.
+
 ## Structure
 
 ```
